@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#bacee0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#16181c" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>메신저</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" id="touchIcon">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- 채팅 -->
+  <section class="tab on" id="tabChat">
+    <header class="bar">
+      <div class="who"><div class="av" id="hAv"></div><div class="who-t"><b id="hName">AI</b><small id="hSub"></small></div></div>
+      <button class="ico" id="btnSearch" aria-label="검색">🔍</button>
+      <button class="ico" id="btnFavs" aria-label="하트 모아 보기">♡</button>
+      <button class="ico" id="btnReload" aria-label="새로 고침">↻</button>
+    </header>
+    <div id="notice" class="notice hide"></div>
+    <div id="list"></div>
+    <div class="composer">
+      <div class="attach hide" id="attach"><img id="attachImg" alt=""><button id="attachX" type="button">빼기</button></div>
+      <div class="row-in">
+        <button class="plus" id="btnPlus" aria-label="사진">＋</button>
+        <input type="file" id="file" accept="image/*" hidden>
+        <textarea id="input" rows="1" placeholder="메시지 입력"></textarea>
+        <button class="send" id="btnSend" aria-label="보내기" disabled>↑</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 편지 -->
+  <section class="tab" id="tabLetters">
+    <header class="bar"><button class="ico hide" id="lBack" aria-label="목록">‹</button><b class="bar-title" id="lTitle">편지</b><button class="ico hide" id="lMore" aria-label="더 보기">⋯</button></header>
+    <div class="scroll" id="lBody"></div>
+  </section>
+
+  <!-- 설정 -->
+  <section class="tab" id="tabSettings">
+    <header class="bar"><b class="bar-title">설정</b></header>
+    <div class="scroll" id="sBody"></div>
+    <div class="savebar hide" id="saveBar"><button class="btn sub" id="btnRevert">되돌리기</button><button class="btn" id="btnSave">저장</button></div>
+  </section>
+
+  <nav class="tabs">
+    <button data-tab="tabChat" class="on"><span>💬</span>채팅</button>
+    <button data-tab="tabLetters"><span>✉️</span>편지</button>
+    <button data-tab="tabSettings"><span>⚙️</span>설정</button>
+  </nav>
+</div>
+
+<!-- 처음 설치 -->
+<div id="setup" class="hide"><div class="setup-in" id="setupIn"></div></div>
+
+<!-- 시트 · 메뉴 · 확인 창 · 사진 크게 보기 -->
+<div id="sheet" class="overlay hide"><div class="sheet"><header class="bar"><b class="bar-title" id="shTitle"></b><button class="ico" id="shClose" aria-label="닫기">✕</button></header><div class="scroll" id="shBody"></div></div></div>
+<div id="menu" class="overlay dim hide"><div class="menu" id="menuIn"></div></div>
+<div id="modal" class="overlay dim hide"><div class="modal" id="modalIn"></div></div>
+<div id="viewer" class="overlay hide"><img alt=""></div>
+<div id="toast"></div>
+
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

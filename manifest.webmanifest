@@ -1,0 +1,12 @@
+{
+  "name": "메신저",
+  "short_name": "메신저",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#bacee0",
+  "theme_color": "#bacee0",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
