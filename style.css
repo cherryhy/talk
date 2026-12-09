@@ -234,3 +234,6 @@ details summary { cursor: pointer; font-size: .88em; font-weight: 600; }
   --bub-ai: #2f2228; --bub-ai-line: #6e3e52; --bub-me: #3b2530; --bub-me-line: #8a4f63; --unread: #f2b6cb; --bar-pill: rgba(40, 28, 33, .94); } }
 .msg.me { padding-right: 8px; }
 .msg.ai .col { margin-left: 4px; }
+
+/* ==== 꼬리는 묶음의 첫 말풍선에만 (이어지는 건 그냥 동글) ==== */
+.msg:not(.first) .bub::before { display: none; }
