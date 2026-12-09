@@ -819,7 +819,7 @@
   function makeTouchIcon() {
     try {
       var c = document.createElement('canvas'); c.width = c.height = 180; var x = c.getContext('2d');
-      x.fillStyle = '#fee500'; x.fillRect(0, 0, 180, 180); x.fillStyle = '#3c1e1e';
+      x.fillStyle = '#ff8db4'; x.fillRect(0, 0, 180, 180); x.fillStyle = '#ffffff';
       x.beginPath(); x.ellipse(90, 84, 58, 46, 0, 0, Math.PI * 2); x.fill();
       x.beginPath(); x.moveTo(60, 116); x.lineTo(50, 142); x.lineTo(84, 124); x.fill();
       $('#touchIcon').href = c.toDataURL('image/png');

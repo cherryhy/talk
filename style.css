@@ -1,20 +1,20 @@
-/* 카톡풍 · 다크 모드는 기기 설정 따라감 */
+/* 체리 핑크 · 다크 모드는 기기 설정 따라감 */
 :root {
-  --bg: #bacee0; --bar: #bacee0; --bar-text: #191919;
-  --me: #fee500; --me-text: #191919; --ai: #ffffff; --ai-text: #191919;
-  --sub: #55606b; --panel: #ffffff; --text: #191919; --line: #e6e6e6; --field: #f3f4f6;
-  --accent: #191919; --accent-text: #fee500; --chip: rgba(0, 0, 0, .1); --chip-text: #3a4550;
-  --card: #f6f7f8; --paper: #fffdf6; --paper-line: #efe6cf; --paper-text: #3b3226;
+  --bg: #fde7ef; --bar: #fde7ef; --bar-text: #4a1d2e;
+  --me: #ff8db4; --me-text: #3a0f20; --ai: #ffffff; --ai-text: #2b1a20;
+  --sub: #a0667c; --panel: #ffffff; --text: #2b1a20; --line: #f6dbe5; --field: #fff3f7;
+  --accent: #ff6f9f; --accent-text: #ffffff; --chip: rgba(255, 111, 159, .16); --chip-text: #9b3f62;
+  --card: #fff5f8; --paper: #fff8fa; --paper-line: #f8dce6; --paper-text: #4a2a35;
   --danger: #ff3b30; --tabs: #ffffff;
   --font: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #16181c; --bar: #16181c; --bar-text: #eceef1;
-    --ai: #2b2e34; --ai-text: #eceef1; --sub: #98a1ab; --panel: #121316; --text: #eceef1;
-    --line: #2a2c31; --field: #22252a; --accent: #fee500; --accent-text: #191919;
-    --chip: rgba(255, 255, 255, .1); --chip-text: #c6ccd3; --card: #1e2025;
-    --paper: #26231d; --paper-line: #39342a; --paper-text: #efe6d4; --tabs: #121316;
+    --bg: #1f1418; --bar: #1f1418; --bar-text: #f7e3ea;
+    --me: #ff7aa8; --me-text: #2a0d18; --ai: #33252b; --ai-text: #f7e3ea; --sub: #c08ea1; --panel: #170f12; --text: #f7e3ea;
+    --line: #3a2a30; --field: #2a1d22; --accent: #ff8fb6; --accent-text: #2a0d18;
+    --chip: rgba(255, 143, 182, .16); --chip-text: #f2b6cb; --card: #241a1e;
+    --paper: #2a1f23; --paper-line: #3f2e35; --paper-text: #f5e2e9; --tabs: #170f12;
   }
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -45,7 +45,7 @@ a { color: #0a84ff; }
 .notice { margin: 6px 10px 0; padding: 9px 12px; border-radius: 12px; background: var(--panel); color: var(--text); font-size: .84em; line-height: 1.45; }
 
 /* 프사 */
-.av { width: 40px; height: 40px; border-radius: 15px; flex: none; background: #9cb2c6 center / cover no-repeat; color: #fff; font-weight: 700; display: grid; place-items: center; overflow: hidden; }
+.av { width: 40px; height: 40px; border-radius: 15px; flex: none; background: #f3a5c0 center / cover no-repeat; color: #fff; font-weight: 700; display: grid; place-items: center; overflow: hidden; }
 .av.blank { visibility: hidden; height: 1px; }
 
 /* 말풍선 목록 */
@@ -76,8 +76,8 @@ a { color: #0a84ff; }
 .pic { display: block; border-radius: 14px; object-fit: cover; background: var(--chip); -webkit-touch-callout: none; }
 .pic.land { width: 220px; aspect-ratio: 4 / 3; }
 .pic.port { width: 170px; aspect-ratio: 3 / 4; }
-.photo { width: 220px; aspect-ratio: 4 / 3; border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 14px; text-align: center; background: linear-gradient(140deg, #e4ecf3, #f6f1ea); color: #5a6672; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-@media (prefers-color-scheme: dark) { .photo { background: linear-gradient(140deg, #2c3138, #38342e); color: #c3cad1; } }
+.photo { width: 220px; aspect-ratio: 4 / 3; border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 14px; text-align: center; background: linear-gradient(140deg, #ffe1ec, #fff4e8); color: #a0667c; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+@media (prefers-color-scheme: dark) { .photo { background: linear-gradient(140deg, #3a2730, #3a3128); color: #e8c3d1; } }
 .photo i { font-style: normal; font-size: 1.4em; opacity: .8; }
 .photo span { font-size: .86em; line-height: 1.4; }
 .chip { display: inline-block; padding: 3px 10px; border-radius: 12px; background: var(--chip); color: var(--chip-text); font-size: .72em; font-weight: 600; letter-spacing: .04em; -webkit-user-select: none; user-select: none; }
@@ -187,7 +187,7 @@ details summary { cursor: pointer; font-size: .88em; font-weight: 600; }
 #viewer img { max-width: 100%; max-height: 100%; }
 .sres { display: block; width: 100%; text-align: left; border: 0; border-bottom: .5px solid var(--line); background: none; padding: 11px 2px; }
 .sres small { display: block; color: var(--sub); font-size: .74em; margin-bottom: 3px; }
-.sres mark { background: #ffe066; color: #191919; border-radius: 3px; }
+.sres mark { background: #ffc2d6; color: #191919; border-radius: 3px; }
 #toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 110px); transform: translateX(-50%); z-index: 60; max-width: 86%; background: rgba(20, 20, 20, .88); color: #fff; padding: 10px 16px; border-radius: 12px; font-size: .86em; text-align: center; line-height: 1.45; opacity: 0; transition: opacity .2s; pointer-events: none; }
 #toast.on { opacity: 1; }
 
