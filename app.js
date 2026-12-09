@@ -273,7 +273,7 @@
     if (photo) parts.push('<div class="photo"><i>📷</i><span>' + esc(photo[1]) + '</span></div>');
     else {
       if (m.img) parts.push('<img class="pic ' + (m.land ? 'land' : 'port') + '" data-img="' + esc(m.img) + '" alt="사진">');
-      if (shown) parts.push('<div class="bub' + (m.img ? '' : ' top') + '">' + linkify(esc(shown)) + '</div>');
+      if (shown) parts.push('<div class="bub' + (m.img ? '' : ' top') + '">' + linkify(esc(shown)) + (first && !m.img ? '<i class="deco"></i>' : '') + '</div>');
       else if (!m.img && hasOOC(m.text)) parts.push('<span class="chip" data-ooc="1">OOC</span>');
       else if (!m.img) parts.push('<div class="bub top">' + esc(m.text || '') + '</div>');
     }
