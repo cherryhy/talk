@@ -4,6 +4,8 @@
   python ai.py letter [--date D] [--force] --out p.json   # 오늘의 편지 (하루 한 통)
   python ai.py reply  --date D --out p.json        # 편지에 단 내 답장에 답글
   python ai.py memory --out p.json                 # 기억 지금 바로 다시 정리
+  python ai.py nudge  --out p.json                 # 선톡: 한동안 조용하면 AI가 먼저 연락 (매시간 예약 실행)
+  python ai.py push   p.json                       # 결과에 알림이 있으면 폰으로 푸시 보내기
   python ai.py apply  p.json                       # 만든 결과를 최신 data/chat.json 에 덧붙임 (두 번 해도 같음)
 
 필요한 Secret: GEMINI_API_KEY (서브 키 GEMINI_API_KEY_2 ~ _4 는 있으면 한도 찰 때 차례로), VAULT_KEY
@@ -27,6 +29,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 STORE = 'data/chat.json'
 CONFIG = 'data/config.json'
 ARCHIVE = 'data/archive/'
+PUSH = 'data/push.json'
 KEEP_DAYS = 90
 TXT = 'ENC1.'
 
@@ -127,6 +130,10 @@ DEFAULTS = {
     'memory_chars': 600,
     'history': 30,
     'history_days': 3,
+    'nudge_on': True,          # 선톡 켜기
+    'nudge_hours': 4,          # 이만큼 조용하면 먼저 연락
+    'nudge_per_day': 2,        # 하루 최대 선톡 수
+    'push_replies': False,     # 답장·편지·답글도 폰 알림
 }
 
 
@@ -486,6 +493,90 @@ def make_memory(store, cfg, extra_chat=(), letter=None, force=False):
     return {'summary': summary.strip(), 'upto': last, 'at': stamp()}
 
 
+# ---------------------------------------------------------------- 선톡 (한동안 조용하면 AI가 먼저)
+def make_nudge(store, cfg):
+    if not C(cfg, 'nudge_on'):
+        print('선톡이 꺼져 있어요.')
+        return None
+    if not store['chat']:
+        print('아직 대화가 없어요.')
+        return None
+    upto = store.get('answered_upto') or ''
+    if any(r['from'] == 'me' and r['at'] > upto for r in store['view']):
+        print('답 안 한 메시지가 있어서 선톡은 건너뜀.')
+        return None
+    t = now()
+    last_at = max(r['at'] for r in store['chat'])
+    try:
+        quiet_h = (t - datetime.fromisoformat(last_at)).total_seconds() / 3600
+    except ValueError:
+        return None
+    need = float(C(cfg, 'nudge_hours'))
+    if quiet_h < need:
+        print(f'조용한 지 {quiet_h:.1f}시간 (기준 {need:g}시간) — 아직.')
+        return None
+    day = t.strftime('%Y-%m-%d')
+    sent = len({r['at'] for r in store['chat'] if r['from'] == 'ai' and r.get('nudge') and r['at'][:10] == day})
+    if sent >= int(C(cfg, 'nudge_per_day')):
+        print('오늘 선톡 수를 다 썼어요.')
+        return None
+    u = C(cfg, 'user_name')
+    mine_last = store['chat'][-1]['from'] == 'ai'
+    prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}. {u}와(과) 마지막으로 메시지를 주고받은 지 {int(quiet_h)}시간쯤 지났고, "
+                       f"{u}은(는) 아직 아무 말이 없어. 네가 먼저 메신저로 연락해.\n") +
+              ("- 마지막 메시지가 네 쪽이었어. 답이 없었던 걸 너답게 자연스럽게 의식해도 좋아.\n" if mine_last else '') +
+              "- 지금 시각, 기억, 최근 대화를 보고 자연스러운 이유로 연락해 (안부, 하던 얘기 이어 가기, 보고 싶다는 말, 지금 뭐 하는지 등).\n\n"
+              f"# 기억\n{memory(store)}\n\n"
+              f"# 최근 대화\n{history(store, cfg, n=20, days=2)}\n\n"
+              f"# 쓰는 법\n{names(cfg, P(cfg, 'chat', '짧은 말풍선 1~3개. 메신저처럼 자연스럽게.'))}\n"
+              f"- 말풍선마다 줄을 바꿔. 메시지 본문만, 최대 {min(3, int(C(cfg, 'max_bubbles')))}줄.\n"
+              f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}")
+    try:
+        text, model = gemini(models(cfg, 'light'), system_prompt(cfg), prompt,
+                             temperature=float(C(cfg, 'temperature')), think_level=think(cfg, 'chat'))
+    except SystemExit as e:                     # 매시간 도는 거라 실패해도 조용히 넘어감 (다음 시간에 다시)
+        print('[선톡 건너뜀]', str(e).split('\n')[0])
+        return None
+    at = stamp()
+    rows = [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model, 'nudge': True} for b in bubbles(cfg, text)][:3]
+    first = next((r['text'] for r in rows if not PHOTO.fullmatch(r['text'])), '사진을 보냈어요')
+    return {'chat': rows, 'push': {'title': C(cfg, 'ai_name'), 'body': clip(first, 90), 'tag': 'nudge'}}
+
+
+# ---------------------------------------------------------------- 폰 알림 (웹 푸시)
+def send_push(patch_file):
+    try:
+        with open(patch_file, encoding='utf-8') as f:
+            p = (json.load(f) or {}).get('push')
+    except (OSError, TypeError, ValueError):
+        p = None
+    if not p:
+        print('보낼 알림이 없어요.')
+        return
+    cfg = load(CONFIG, None) or {}
+    v = cfg.get('push_vapid') or {}
+    subs = (load(PUSH, None) or {}).get('subs') or []
+    if not v.get('private_pem') or not subs:
+        print('알림 받을 기기가 없어요. (사이트 설정 → 알림에서 켜기)')
+        return
+    from py_vapid import Vapid02
+    from pywebpush import WebPushException, webpush
+    owner = (os.environ.get('GITHUB_REPOSITORY') or 'x/x').split('/')[0]
+    vapid = Vapid02.from_pem(v['private_pem'].encode())
+    data = json.dumps({'title': p.get('title') or '새 메시지', 'body': p.get('body') or '', 'tag': p.get('tag') or 'msg'}, ensure_ascii=False)
+    ok = 0
+    for sub in subs:
+        try:
+            webpush(subscription_info={'endpoint': sub['endpoint'], 'keys': sub['keys']}, data=data,
+                    vapid_private_key=vapid, vapid_claims={'sub': f'https://{owner}.github.io'}, ttl=86400)
+            ok += 1
+        except WebPushException as e:
+            print('[알림 실패]', getattr(getattr(e, 'response', None), 'status_code', '?'))
+        except Exception as e:
+            print('[알림 실패]', type(e).__name__)
+    print(f'알림 보냄 {ok}/{len(subs)}')
+
+
 # ---------------------------------------------------------------- 결과 덧붙이기
 def archive(chat):
     month = now().strftime('%Y-%m')
@@ -540,7 +631,7 @@ def apply(store, patch):
 def main():
     global TZ
     ap = argparse.ArgumentParser()
-    ap.add_argument('mode', choices=['chat', 'letter', 'reply', 'memory', 'apply'])
+    ap.add_argument('mode', choices=['chat', 'letter', 'reply', 'memory', 'nudge', 'apply', 'push'])
     ap.add_argument('patch', nargs='?')
     ap.add_argument('--date', default='')
     ap.add_argument('--force', action='store_true')
@@ -551,6 +642,9 @@ def main():
         TZ = ZoneInfo(C(cfg, 'timezone'))
     except Exception:
         pass
+    if a.mode == 'push':
+        send_push(a.patch)
+        return
     if a.mode == 'apply':
         try:
             with open(a.patch, encoding='utf-8') as f:
@@ -562,6 +656,9 @@ def main():
         print('저장했어요.')
         return
     if not cfg:
+        if a.mode == 'nudge':                   # 예약 실행은 조용히
+            print('설정이 아직 없어요.')
+            return
         sys.exit(f'{CONFIG} 를 읽지 못했어요. 사이트 설정에서 먼저 저장해 주세요.')
     store = load_store()
     if a.mode == 'chat':
@@ -570,9 +667,19 @@ def main():
         patch = make_letter(store, cfg, a.date or letter_day(), a.force)
     elif a.mode == 'reply':
         patch = make_reply(store, cfg, a.date or letter_day())
+    elif a.mode == 'nudge':
+        patch = make_nudge(store, cfg)
     else:
         mem = make_memory(store, cfg, force=True)
         patch = {'memory': mem} if mem else None
+    if patch and C(cfg, 'push_replies') and not patch.get('push'):     # 답장·편지·답글 알림 (설정에서 켰을 때)
+        if patch.get('chat'):
+            first = next((r['text'] for r in patch['chat'] if not PHOTO.fullmatch(r['text'])), '사진을 보냈어요')
+            patch['push'] = {'title': C(cfg, 'ai_name'), 'body': clip(first, 90), 'tag': 'chat'}
+        elif patch.get('letter'):
+            patch['push'] = {'title': C(cfg, 'ai_name'), 'body': '편지가 도착했어요 ✉️', 'tag': 'letter'}
+        elif patch.get('reply'):
+            patch['push'] = {'title': C(cfg, 'ai_name'), 'body': '편지에 답글이 달렸어요', 'tag': 'reply'}
     if patch and a.out:
         write_plain(a.out, patch)
         print('만들었어요.')

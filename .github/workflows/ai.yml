@@ -1,4 +1,5 @@
 # AI 캐릭터 답장 · 편지 · 답글 · 기억 정리 — 사이트에서 버튼/메시지 보낼 때 실행됨
+# 선톡 — 매시간 한 번 깨어나서, 한동안 조용하면 AI가 먼저 연락 (설정 → 선톡)
 # 필요한 Secret (저장소 Settings → Secrets and variables → Actions → New repository secret)
 #   GEMINI_API_KEY      : Google AI Studio 에서 받은 키
 #   GEMINI_API_KEY_2~_4 : (있으면) 한도 찼을 때 차례로 쓰는 서브 키
@@ -9,11 +10,11 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'chat = 답장 · letter = 오늘 편지 · reply = 편지 답글 · memory = 기억 다시 정리'
+        description: 'chat = 답장 · letter = 오늘 편지 · reply = 편지 답글 · memory = 기억 다시 정리 · nudge = 선톡 확인'
         required: true
         default: chat
         type: choice
-        options: [chat, letter, reply, memory]
+        options: [chat, letter, reply, memory, nudge]
       date:
         description: '편지 날짜 YYYY-MM-DD (비우면 오늘)'
         required: false
@@ -24,13 +25,15 @@ on:
         required: false
         default: false
         type: boolean
+  schedule:
+    - cron: '23 * * * *'        # 매시간 23분쯤 (GitHub 사정에 따라 조금 늦을 수 있음)
 
 permissions:
   contents: write
 
-# 한 번에 하나씩 (메시지 여러 번 보내도 차례로)
+# 한 번에 하나씩 (메시지 여러 번 보내도 차례로). 선톡 예약 실행은 따로 줄 서서 답장 요청을 밀어내지 않음
 concurrency:
-  group: ai
+  group: ai-${{ github.event_name }}
   cancel-in-progress: false
 
 jobs:
@@ -43,7 +46,7 @@ jobs:
       GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
       GEMINI_API_KEY_4: ${{ secrets.GEMINI_API_KEY_4 }}
       VAULT_KEY: ${{ secrets.VAULT_KEY }}
-      MODE: ${{ inputs.mode }}
+      MODE: ${{ inputs.mode || 'nudge' }}
       DAY: ${{ inputs.date }}
       FORCE: ${{ inputs.force }}
     steps:
@@ -77,3 +80,11 @@ jobs:
             sleep $((i * 3))
           done
           exit 1
+
+      - name: 알림
+        continue-on-error: true
+        run: |
+          [ -f "$RUNNER_TEMP/patch.json" ] || exit 0
+          python -c "import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get('push') else 1)" "$RUNNER_TEMP/patch.json" || { echo '보낼 알림 없음'; exit 0; }
+          pip install -q pywebpush
+          python .github/scripts/ai.py push "$RUNNER_TEMP/patch.json"

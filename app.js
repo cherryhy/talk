@@ -10,8 +10,10 @@
   var CHAT_FALLBACK = { chat: [], letters: {}, memory: { summary: '', upto: '' } };
   var DEF = {
     ai_name: 'AI', user_name: '나', timezone: 'Asia/Seoul', temperature: 0.95, max_bubbles: 4, one_sentence: false,
-    max_chat_replies_per_day: 60, max_letter_replies: 5, memory_every: 40, memory_chars: 600, history: 30, history_days: 3
+    max_chat_replies_per_day: 60, max_letter_replies: 5, memory_every: 40, memory_chars: 600, history: 30, history_days: 3,
+    nudge_on: true, nudge_hours: 4, nudge_per_day: 2, push_replies: false
   };
+  var PUSHF = 'data/push.json';
   var PROMPT_DEF = {
     chat: '짧은 말풍선 1~3개. 메신저처럼 자연스럽게.',
     letter: '손편지. 500~900자. 오늘 나눈 이야기를 떠올리며.',
@@ -39,6 +41,7 @@
   function C(k) { var v = cfg[k]; return (v === undefined || v === null || v === '') ? DEF[k] : v; }
   function P(k) { return ((cfg.prompt || {})[k] || '').trim(); }
   function aiName() { return C('ai_name'); }
+  function iga(w) { var c = String(w || '').charCodeAt(String(w || '').length - 1) - 0xAC00; return c >= 0 && c < 11172 && c % 28 ? '이' : '가'; }
   function userName() { return C('user_name'); }
   function oocStrip(t) { return String(t || '').replace(OOC_RE, ' ').replace(/[ \t]{2,}/g, ' ').trim(); }
   function hasOOC(t) { OOC_RE.lastIndex = 0; var r = OOC_RE.test(String(t || '')); OOC_RE.lastIndex = 0; return r; }
@@ -566,7 +569,7 @@
   function setPath(o, p, v) { var ks = p.split('.'), last = ks.pop(); ks.forEach(function (k) { if (typeof o[k] !== 'object' || o[k] === null) o[k] = {}; o = o[k]; }); o[last] = v; }
   var FIELDS = ['ai_name', 'user_name', 'timezone', 'ai_photo', 'prompt.character', 'prompt.user', 'prompt.examples', 'prompt.rules', 'prompt.chat', 'prompt.letter', 'prompt.reply', 'prompt.photo',
     'models.main', 'models.light', 'think.chat', 'think.letter', 'temperature', 'max_bubbles', 'one_sentence', 'max_chat_replies_per_day', 'max_letter_replies',
-    'memory_every', 'memory_chars', 'history', 'history_days'];
+    'memory_every', 'memory_chars', 'history', 'history_days', 'nudge_on', 'nudge_hours', 'nudge_per_day', 'push_replies'];
   function changed() { return FIELDS.filter(function (p) { return JSON.stringify(getPath(draft, p)) !== JSON.stringify(getPath(orig, p)); }); }
   function settingsDirty() { return !!(orig && draft && changed().length); }
   function markDirty() { $('#saveBar').classList.toggle('hide', !settingsDirty()); }
@@ -619,6 +622,13 @@
       '<div class="two">' + txt('max_chat_replies_per_day', '하루 답장 한도', '', 'number') + txt('max_letter_replies', '편지 답글 한도', '', 'number') + '</div>' +
       '<div class="two">' + txt('memory_every', '기억 정리 주기', '메시지 N개마다', 'number') + txt('memory_chars', '기억 길이', '글자 수', 'number') + '</div>' +
       '<div class="two">' + txt('history', '읽을 대화 · 개수', '최근 N개', 'number') + txt('history_days', '읽을 대화 · 날짜', '최근 N일', 'number') + '</div></div>';
+    h += '<div class="sec" id="secPush"><h3>선톡 · 알림</h3><p class="desc">한동안 조용하면 ' + esc(aiName()) + iga(aiName()) + ' 먼저 연락해요. 매시간 한 번 확인해서 조금 늦게 올 수 있어요.</p>' +
+      '<label class="toggle"><span>선톡 받기</span><input type="checkbox" class="sw" data-p="nudge_on"' + (draft.nudge_on ? ' checked' : '') + '></label>' +
+      '<div class="two">' + txt('nudge_hours', '조용하면 (시간)', '이만큼 대화가 없으면', 'number') + txt('nudge_per_day', '하루 최대', '선톡 횟수', 'number') + '</div>' +
+      '<label class="toggle"><span>답장 · 편지 · 답글도 알림</span><input type="checkbox" class="sw" data-p="push_replies"' + (draft.push_replies ? ' checked' : '') + '></label>' +
+      '<div class="note" id="pushState">알림 상태 확인 중…</div>' +
+      '<div class="two"><button class="btn" id="pushOn">이 기기에서 알림 받기</button><button class="btn sub" id="pushTest">테스트</button></div>' +
+      '<button class="btn sub hide" id="pushOff">이 기기 알림 끄기</button></div>';
     h += '<div class="sec"><h3>기억</h3><p class="desc">AI가 대화를 정리해 둔 기억이에요. 직접 고칠 수 있어요. 다음 정리까지 메시지 ' + left + '개.</p>' +
       '<div class="field"><textarea id="memBox" class="big" placeholder="아직 기억이 없어요">' + esc(mem.summary || '') + '</textarea></div>' +
       '<div class="two"><button class="btn sub" id="memSave">기억 저장</button><button class="btn sub" id="memRun"' + (busyWith('memory') ? ' disabled' : '') + '>' + (busyWith('memory') ? '정리 중…' : '지금 다시 정리') + '</button></div>' +
@@ -692,6 +702,10 @@
       if (!settingsDirty()) renderSettings();
     };
     $('#arcOpen').onclick = openArchive;
+    $('#pushOn').onclick = function () { pushOn().catch(function (e) { handleErr(e); paintPush(); }); };
+    $('#pushOff').onclick = function () { pushOff().catch(function (e) { handleErr(e); paintPush(); }); };
+    $('#pushTest').onclick = pushTest;
+    paintPush();
     $('#kBox').onclick = function () { $('#kBox').classList.toggle('masked'); };
     $('#kCopy').onclick = function () { if (Core.keyText()) copyText(Core.keyText()); };
     $('#kChange').onclick = async function () {
@@ -712,6 +726,83 @@
       Core.token(''); location.reload();
     };
   }
+
+  // ---------------------------------------------------------------- 폰 알림 (웹 푸시)
+  //   열쇠쌍(VAPID)은 처음 켤 때 이 기기에서 만들어 config 에 암호화해 저장 → 봇이 그걸로 알림을 보냄
+  function toB64u(buf) { var u = new Uint8Array(buf), s = ''; for (var i = 0; i < u.length; i++) s += String.fromCharCode(u[i]); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+  function fromB64u(s) { s = String(s).replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; var b = atob(s), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
+  function isIOS() { return /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+  function standalone() { return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; }
+  function pushSupported() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
+  function deviceName() { var u = navigator.userAgent; return /iphone/i.test(u) ? 'iPhone' : /ipad/i.test(u) ? 'iPad' : /android/i.test(u) ? 'Android' : /mac/i.test(u) ? 'Mac' : /windows/i.test(u) ? 'Windows' : '기기'; }
+  async function pushStatus() {
+    if (!pushSupported()) return isIOS() && !standalone() ? 'ios-tab' : 'unsupported';
+    if (Notification.permission === 'denied') return 'denied';
+    var reg = await navigator.serviceWorker.getRegistration();
+    var sub = reg && await reg.pushManager.getSubscription();
+    return sub ? 'on' : 'off';
+  }
+  async function paintPush() {
+    var el = $('#pushState'); if (!el) return;
+    var st = 'off'; try { st = await pushStatus(); } catch (e) {}
+    var msg = {
+      'on': '🔔 이 기기에서 알림을 받고 있어요.',
+      'off': '이 기기는 아직 알림을 안 받아요. 아래 버튼을 눌러 켜 주세요.',
+      'denied': '알림이 막혀 있어요. 폰 설정에서 이 앱의 알림을 허용해 주세요.',
+      'ios-tab': '아이폰은 <b>홈 화면에 추가한 앱</b>에서만 알림을 받을 수 있어요.<br>Safari 아래 공유 버튼 → <b>홈 화면에 추가</b> → 그 아이콘으로 열고 다시 눌러 주세요.',
+      'unsupported': '이 브라우저는 알림을 지원하지 않아요.'
+    }[st];
+    el.innerHTML = msg;
+    $('#pushOn').classList.toggle('hide', st === 'on');
+    $('#pushOff').classList.toggle('hide', st !== 'on');
+  }
+  async function pushOn() {
+    if (isIOS() && !standalone()) { toast('홈 화면에 추가한 앱에서 열어야 알림을 받을 수 있어요', 4000); return paintPush(); }
+    if (!pushSupported()) return toast('이 브라우저는 알림을 지원하지 않아요');
+    var perm = await Notification.requestPermission();
+    if (perm !== 'granted') { toast('알림을 허용해야 받을 수 있어요'); return paintPush(); }
+    $('#pushOn').disabled = true; $('#pushOn').textContent = '켜는 중…';
+    try {
+      var reg = await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready;
+      var v = cfg.push_vapid;
+      if (!v || !v.public || !v.private_pem) {
+        var kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+        var pkcs8 = btoa(String.fromCharCode.apply(null, new Uint8Array(await crypto.subtle.exportKey('pkcs8', kp.privateKey))));
+        var nv = { public: toB64u(await crypto.subtle.exportKey('raw', kp.publicKey)),
+                   private_pem: '-----BEGIN PRIVATE KEY-----\n' + pkcs8.match(/.{1,64}/g).join('\n') + '\n-----END PRIVATE KEY-----\n' };
+        var saved = await track(Core.modifyJSON(CONFIG, {}, function (d) { if (!d.push_vapid || !d.push_vapid.public) d.push_vapid = nv; }, '알림 키'));
+        cfg = saved || cfg; v = cfg.push_vapid;
+      }
+      var sub = await reg.pushManager.getSubscription();
+      if (sub) {
+        var cur = sub.options && sub.options.applicationServerKey;
+        if (!cur || toB64u(cur) !== v.public) { await sub.unsubscribe(); sub = null; }
+      }
+      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64u(v.public) });
+      var j = sub.toJSON();
+      await track(Core.modifyJSON(PUSHF, { subs: [] }, function (d) {
+        d.subs = (d.subs || []).filter(function (x) { return x.endpoint !== j.endpoint; });
+        d.subs.push({ endpoint: j.endpoint, keys: j.keys, device: deviceName(), at: stamp() });
+        d.subs = d.subs.slice(-10);
+      }, '알림 기기'));
+      toast('이 기기에서 알림을 받아요 🔔');
+    } finally { $('#pushOn').disabled = false; $('#pushOn').textContent = '이 기기에서 알림 받기'; paintPush(); }
+  }
+  async function pushOff() {
+    var reg = await navigator.serviceWorker.getRegistration();
+    var sub = reg && await reg.pushManager.getSubscription();
+    if (!sub) return paintPush();
+    var ep = sub.endpoint;
+    await sub.unsubscribe();
+    await track(Core.modifyJSON(PUSHF, { subs: [] }, function (d) { d.subs = (d.subs || []).filter(function (x) { return x.endpoint !== ep; }); }, '알림 끄기'));
+    toast('이 기기 알림을 껐어요'); paintPush();
+  }
+  async function pushTest() {
+    var reg = 'serviceWorker' in navigator && await navigator.serviceWorker.getRegistration();
+    if (!reg || !('Notification' in window) || Notification.permission !== 'granted') return toast('먼저 알림을 켜 주세요');
+    reg.showNotification(aiName(), { body: '알림 테스트예요 🔔', icon: 'icon-192.png', tag: 'test' });
+  }
+
   function grow(t) { t.style.height = 'auto'; t.style.height = (t.scrollHeight + 2) + 'px'; }
   $('#btnRevert').onclick = function () { renderSettings(); toast('되돌렸어요'); };
   $('#btnSave').onclick = async function () {
@@ -835,6 +926,7 @@
     }
     renderChat(false);
   }
-  makeTouchIcon(); autosize();
+  autosize();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
   boot();
 })();
