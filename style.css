@@ -237,3 +237,10 @@ details summary { cursor: pointer; font-size: .88em; font-weight: 600; }
 
 /* ==== 꼬리는 묶음의 첫 말풍선에만 (이어지는 건 그냥 동글) ==== */
 .msg:not(.first) .bub::before { display: none; }
+
+/* ==== 둥근 네모 프사 + 첫 말풍선 체리 반짝이 ==== */
+.av, .who .av, #list .av:not(.blank) { border-radius: 38%; }
+.msg.first .bub.top::after { content: ""; position: absolute; inset: -13px -15px -11px -13px; pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2040%2040%27%3E%3Cpath%20d=%27M14%2026%20Q16%2012%2025%206%20M26%2027%20Q26%2015%2025%206%27%20fill=%27none%27%20stroke=%27%235a8a3f%27%20stroke-width=%272%27%20stroke-linecap=%27round%27/%3E%3Cpath%20d=%27M25%206%20q7%20-4%2011%201%20q-6%203%20-11%20-1z%27%20fill=%27%237fb35a%27/%3E%3Ccircle%20cx=%2713%27%20cy=%2729%27%20r=%277.5%27%20fill=%27%23e0234a%27/%3E%3Ccircle%20cx=%2727%27%20cy=%2730%27%20r=%277.5%27%20fill=%27%23c81d3f%27/%3E%3Ccircle%20cx=%2710.5%27%20cy=%2726.5%27%20r=%272.2%27%20fill=%27%23fff%27%20opacity=%27.7%27/%3E%3Ccircle%20cx=%2724.5%27%20cy=%2727.5%27%20r=%272.2%27%20fill=%27%23fff%27%20opacity=%27.7%27/%3E%3C/svg%3E"), url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2030%2030%27%3E%3Cpath%20d=%27M7%204v10M2%209h10%27%20stroke=%27%23e58aa6%27%20stroke-width=%272%27%20stroke-linecap=%27round%27/%3E%3Ccircle%20cx=%2718%27%20cy=%2722%27%20r=%273%27%20fill=%27none%27%20stroke=%27%23e58aa6%27%20stroke-width=%272%27/%3E%3Cpath%20d=%27M25%206l1.2%203%203%201.2-3%201.2-1.2%203-1.2-3-3-1.2%203-1.2z%27%20fill=%27%23e58aa6%27/%3E%3C/svg%3E"); background-repeat: no-repeat;
+  background-size: 22px 22px, 15px 15px; background-position: right top, left bottom; }
+.msg.me.first .bub.top::after { background-position: left top, right bottom; }
