@@ -15,6 +15,7 @@ import argparse
 import base64
 import json
 import os
+import random
 import re
 import sys
 import time
@@ -167,6 +168,7 @@ DEFAULTS = {
     'react_on': True,          # AI가 가끔 내 메시지에 이모지 반응
     'sticker_on': True,        # AI가 가끔 이모티콘 보내기
     'memo_on': True,           # AI가 가끔 비밀 메모(속마음) 남기기
+    'gacha_ai_on': True,       # AI도 가끔(답장 5번에 1번쯤) 가챠를 뽑아 자랑하거나 선물
     'anniv_start': '',         # 사귄 날 YYYY-MM-DD (그날이 1일)
     'bday_user': '',           # 내 생일 MM-DD
     'bday_ai': '',             # AI 생일 MM-DD
@@ -363,6 +365,11 @@ def history(store, cfg, n=None, days=None):
             return t + f"(사진을 보냄{' — 아래 첨부' if r.get('_new') else ''}) {r.get('text') or ''}".rstrip()
         if r.get('sticker'):
             return t + f"(이모티콘: {STK_LABEL.get(r['sticker'], r['sticker'])}) {r.get('text') or ''}".rstrip()
+        if r.get('card') and r['from'] == 'ai':
+            c = r['card']
+            if c.get('miss'):
+                return t + '(가챠를 뽑았는데 꽝이 나옴)'
+            return t + f"(가챠를 뽑았는데 [{c.get('r', '')}] {c.get('e', '')} '{c.get('name', '')}'이(가) 나옴 → {'선물로 줌' if c.get('gift') else '자기가 가짐'})"
         if r.get('card'):
             c = r['card']
             return t + f"(가챠에서 뽑은 [{c.get('r', '')}] {c.get('e', '')} '{c.get('name', '')}'을(를) 보여 줌 — {c.get('desc', '')}) {r.get('text') or ''}".rstrip()
@@ -392,6 +399,29 @@ try:
 except (OSError, ValueError, KeyError, TypeError):
     STICKERS, STK_GACHA = {}, set()
 STK_LABEL = dict(STICKERS)
+try:
+    with open('gacha/items.json', encoding='utf-8') as _f:
+        _g = json.load(_f)
+    GACHA_ITEMS, GACHA_MISS = _g.get('items') or [], _g.get('miss') or []
+except (OSError, ValueError, AttributeError):
+    GACHA_ITEMS, GACHA_MISS = [], []
+GACHA_RATES = [('miss', 15), ('N', 50), ('R', 25), ('SR', 8), ('SSR', 2)]
+GACHA_EVERY = 5                 # 답장 몇 번에 한 번쯤 AI 가 뽑는지
+GACHA_RE = re.compile(r'^[ \t]*`?[ \t]*가챠[ \t]*[:：][ \t]*(.+?)[ \t]*`?[ \t]*$', re.M)
+
+
+def gacha_roll():
+    x, rar = random.uniform(0, sum(w for _, w in GACHA_RATES)), 'N'
+    for k, w in GACHA_RATES:
+        x -= w
+        if x < 0:
+            rar = k
+            break
+    if rar == 'miss':
+        return {'miss': True, 'id': 'miss', 'r': '', 'e': '💨', 'name': '꽝', 'desc': '빈 캡슐'}
+    pool = [it for it in GACHA_ITEMS if it.get('r') == rar] or [it for it in GACHA_ITEMS if it.get('r') == 'N']
+    it = random.choice(pool)
+    return {k: it.get(k, '') for k in ('id', 'type', 'r', 'e', 'name', 'desc')}
 
 
 def sticker_rule(cfg):
@@ -516,6 +546,15 @@ def make_chat(store, cfg):
     if C(cfg, 'memo_on'):
         prompt += fix_josa(f"\n- 가끔(대화 대여섯 번에 한 번쯤) {u}에게는 말하지 않은 속마음이 생기면, 맨 마지막 줄에 `메모: (속마음 한두 문장)`을 써. "
                            f"{u}은(는) 이 메모를 볼 수 없다고 생각하고 솔직하게, 네 말투로. 쓸 게 없으면 그 줄은 쓰지 마.")
+    pulled = None
+    if C(cfg, 'gacha_ai_on') and GACHA_ITEMS and random.random() < 1 / GACHA_EVERY:
+        pulled = gacha_roll()
+        if pulled.get('miss'):
+            prompt += fix_josa(f"\n- 방금 너도 심심해서 가챠(뽑기)를 한 번 돌렸는데 꽝이 나왔어. 답장 중에 네 성격대로 짧게 한마디 해 (투덜대거나, 아쉬워하거나).")
+        else:
+            prompt += fix_josa(f"\n- 방금 너도 가챠(뽑기)를 한 번 돌렸는데 [{pulled['r']}] {pulled['e']} '{pulled['name']}'({pulled['desc']})이(가) 나왔어. "
+                               f"답장 중에 네 성격대로 자연스럽게 그 얘기를 해. 대부분은 네가 갖고 자랑하지만, 마음에 들거나 {u}이(가) 좋아할 것 같으면 {u}에게 선물해도 돼. "
+                               f"맨 마지막 줄에 `가챠: 선물` 또는 `가챠: 내 거`를 써.")
     if imgs:
         prompt += fix_josa(f'\n- {u}이(가) 사진을 보냈어 (첨부). 사진을 직접 보고 그 내용에 맞게 반응해.')
     cards = [r['card'] for r in pending if r.get('card')]
@@ -532,10 +571,18 @@ def make_chat(store, cfg):
         text = text[m.end():]
         if not re.search(r'[0-9A-Za-z가-힣ㄱ-ㅎ]', m.group(1)):
             emoji = m.group(1)
+    gives = GACHA_RE.findall(text or '')
+    text = GACHA_RE.sub('', text or '')
     memos = [x.strip() for x in MEMO.findall(text or '') if x.strip()]
     text = MEMO.sub('', text or '').strip()
     patch = {'chat': to_rows(bubbles(cfg, text), at, model),
              'answered_upto': max(r['at'] for r in pending)}
+    if pulled:
+        give = (not pulled.get('miss')) and any(('선물' in g or '준' in g or '줄' in g) and '내' not in g for g in gives)
+        card = dict(pulled, gift=give, by='ai')
+        patch['chat'].insert(0, {'id': new_id('a'), 'from': 'ai', 'text': '', 'card': card, 'at': at, 'model': model})
+        if not pulled.get('miss'):
+            patch['gacha_ai'] = {'id': pulled['id'], 'gift': give}
     if emoji and C(cfg, 'react_on'):
         patch['react'] = {pending[-1]['id']: emoji}
     if memos and C(cfg, 'memo_on'):
@@ -751,6 +798,17 @@ def apply(store, patch):
     for r in patch.get('chat') or []:
         if r['id'] not in ids:
             store['chat'].append(r)
+    ga = patch.get('gacha_ai')
+    if ga:                                                   # AI 가 뽑은 것: 선물이면 내 도감, 아니면 AI 컬렉션
+        g = store.setdefault('gacha', {})
+        if ga.get('gift'):
+            inv = g.setdefault('inv', {})
+            if inv.get(ga['id']):
+                g['pt'] = (30 if g.get('pt') is None else g['pt']) + 3
+            inv[ga['id']] = inv.get(ga['id'], 0) + 1
+        else:
+            ai = g.setdefault('ai_inv', {})
+            ai[ga['id']] = ai.get(ga['id'], 0) + 1
     if patch.get('memo'):                                    # 비밀 메모 (최근 300개)
         store['memos'] = ((store.get('memos') or []) + [patch['memo']])[-300:]
     if patch.get('celebrated'):                              # 기념일 축하는 하루 한 번

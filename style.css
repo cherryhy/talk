@@ -376,3 +376,7 @@ details summary { cursor: pointer; font-size: .88em; font-weight: 600; }
 body.skinned .bub .deco { background-size: 0 0, 15px 15px; }
 body.skinned .bub .deco::before { content: var(--skin-e); position: absolute; top: -1px; right: -1px; font-size: 18px; line-height: 1; }
 body.skinned .msg.me .bub .deco::before { right: auto; left: -1px; }
+.gcard.gift { box-shadow: 0 0 0 3px rgba(255, 143, 177, .35); }
+.gcard.miss { opacity: .85; }
+.msg.ai .gcard { background: var(--bub-ai, #fff); border-color: var(--bub-ai-line, var(--line)); }
+.msg.ai .gcard.r-SSR { background: linear-gradient(135deg, #fff1c2, #ffd9e8 55%, #e9dcff); border-color: #f2c86b; }

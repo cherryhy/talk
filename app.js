@@ -12,7 +12,7 @@
     ai_name: 'AI', user_name: '나', timezone: 'Asia/Seoul', temperature: 0.95, max_bubbles: 4, one_sentence: false,
     max_chat_replies_per_day: 60, max_letter_replies: 5, memory_every: 40, memory_chars: 600, history: 30, history_days: 3,
     nudge_on: true, nudge_hours: 4, nudge_per_day: 2, push_replies: false, react_on: true,
-    sticker_on: true, anniv_start: '', bday_user: '', bday_ai: '', memo_on: true
+    sticker_on: true, anniv_start: '', bday_user: '', bday_ai: '', memo_on: true, gacha_ai_on: true
   };
   var PUSHF = 'data/push.json';
   var PROMPT_DEF = {
@@ -524,7 +524,7 @@
     if ($('#tabGacha').classList.contains('on')) renderGacha();
   }).catch(function () {});
   function today() { return stamp().slice(0, 10); }
-  function gs() { var g = store.gacha || {}; return { pt: g.pt == null ? START_PT : g.pt, inv: g.inv || {}, skin: g.skin || '', day: g.day || '', msg: g.msg || {} }; }
+  function gs() { var g = store.gacha || {}; return { pt: g.pt == null ? START_PT : g.pt, inv: g.inv || {}, ai_inv: g.ai_inv || {}, skin: g.skin || '', day: g.day || '', msg: g.msg || {} }; }
   function gEnsure(d) {
     var g = d.gacha = d.gacha || {};
     if (g.pt == null) g.pt = START_PT;
@@ -564,7 +564,9 @@
   }
   function cardHTML(c) {
     var it = GACHA.byId[c.id] || c;
-    return '<div class="gcard r-' + esc(c.r || '') + '"><i>' + itemIcon(it) + '</i><div><small>' + esc(c.r || '') + '</small><b>' + esc(c.name || '') + '</b><em>' + esc(c.desc || '') + '</em></div></div>';
+    if (c.miss) return '<div class="gcard miss"><i><span>💨</span></i><div><small>' + esc(aiName()) + '의 가챠</small><b>꽝</b><em>빈 캡슐이 나왔다</em></div></div>';
+    var tag = c.by === 'ai' ? (c.gift ? ' · 🎁 너한테 선물!' : ' · ' + aiName() + ' 거') : '';
+    return '<div class="gcard r-' + esc(c.r || '') + (c.gift ? ' gift' : '') + '"><i>' + itemIcon(it) + '</i><div><small>' + esc(c.r || '') + esc(tag) + '</small><b>' + esc(c.name || '') + '</b><em>' + esc(c.desc || '') + '</em></div></div>';
   }
   function roll() {
     var sum = RATES.reduce(function (a, r) { return a + r[1]; }, 0), x = Math.random() * sum, rar = 'N';
@@ -674,6 +676,11 @@
       });
       h += '</div></div>';
     });
+    var mine = GACHA.items.filter(function (it) { return g.ai_inv[it.id]; });
+    h += '<div class="g-sec"><div class="g-sh">🎒 ' + esc(aiName()) + '의 컬렉션 <small>' + aiName() + iga(aiName()) + ' 뽑아서 가진 것</small></div>' +
+      (mine.length ? '<div class="g-grid">' + mine.map(function (it) {
+        return '<div class="g-cell have r-' + it.r + '"><i>' + itemIcon(it) + '</i><b>' + esc(it.name) + '</b>' + (g.ai_inv[it.id] > 1 ? '<u>×' + g.ai_inv[it.id] + '</u>' : '') + '</div>'; }).join('') + '</div>'
+        : '<p class="g-how" style="text-align:left;margin:0">아직 없어요. 대화하다 보면 가끔 ' + esc(aiName()) + iga(aiName()) + ' 직접 뽑아요.</p>') + '</div>';
     b.innerHTML = h;
     $('#g1').onclick = function () { pull(1); };
     $('#g10').onclick = function () { pull(10); };
@@ -843,7 +850,7 @@
   function setPath(o, p, v) { var ks = p.split('.'), last = ks.pop(); ks.forEach(function (k) { if (typeof o[k] !== 'object' || o[k] === null) o[k] = {}; o = o[k]; }); o[last] = v; }
   var FIELDS = ['ai_name', 'user_name', 'timezone', 'ai_photo', 'prompt.character', 'prompt.user', 'prompt.examples', 'prompt.rules', 'prompt.chat', 'prompt.letter', 'prompt.reply', 'prompt.photo',
     'models.main', 'models.light', 'think.chat', 'think.letter', 'temperature', 'max_bubbles', 'one_sentence', 'max_chat_replies_per_day', 'max_letter_replies',
-    'memory_every', 'memory_chars', 'history', 'history_days', 'nudge_on', 'nudge_hours', 'nudge_per_day', 'push_replies', 'react_on', 'sticker_on', 'anniv_start', 'bday_user', 'bday_ai', 'memo_on'];
+    'memory_every', 'memory_chars', 'history', 'history_days', 'nudge_on', 'nudge_hours', 'nudge_per_day', 'push_replies', 'react_on', 'sticker_on', 'anniv_start', 'bday_user', 'bday_ai', 'memo_on', 'gacha_ai_on'];
   function changed() { return FIELDS.filter(function (p) { return JSON.stringify(getPath(draft, p)) !== JSON.stringify(getPath(orig, p)); }); }
   function settingsDirty() { return !!(orig && draft && changed().length); }
   function markDirty() { $('#saveBar').classList.toggle('hide', !settingsDirty()); }
@@ -893,6 +900,7 @@
       '<div class="field"><div class="lab">창의성 (temperature)</div><div class="rng"><input type="range" min="0" max="2" step="0.05" data-p="temperature" value="' + esc(draft.temperature) + '"><b id="tVal">' + esc(draft.temperature) + '</b></div></div>' +
       '<div class="field"><div class="lab">말풍선 최대 개수</div><div class="rng"><input type="range" min="1" max="8" step="1" data-p="max_bubbles" value="' + esc(draft.max_bubbles) + '"><b id="bVal">' + esc(draft.max_bubbles) + '</b></div></div>' +
       '<label class="toggle"><span>캐릭터가 가끔 비밀 메모 남기기</span><input type="checkbox" class="sw" data-p="memo_on"' + (draft.memo_on ? ' checked' : '') + '></label>' +
+      '<label class="toggle"><span>캐릭터도 가끔 가챠 뽑기 (자랑하거나 선물)</span><input type="checkbox" class="sw" data-p="gacha_ai_on"' + (draft.gacha_ai_on ? ' checked' : '') + '></label>' +
       '<label class="toggle"><span>캐릭터가 가끔 이모티콘 보내기</span><input type="checkbox" class="sw" data-p="sticker_on"' + (draft.sticker_on ? ' checked' : '') + '></label>' +
       '<label class="toggle"><span>캐릭터가 가끔 내 메시지에 이모지 반응</span><input type="checkbox" class="sw" data-p="react_on"' + (draft.react_on ? ' checked' : '') + '></label>' +
       '<label class="toggle"><span>말풍선 하나에 한 문장씩 끊기</span><input type="checkbox" class="sw" data-p="one_sentence"' + (draft.one_sentence ? ' checked' : '') + '></label>' +
