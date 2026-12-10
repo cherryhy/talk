@@ -335,10 +335,13 @@ def load_store():
     view = []                       # AI 에게 보여 줄 땐 OOC 를 뺀 대화 (지시만 있던 메시지는 없는 걸로)
     for r in s['chat']:
         t = re.sub(r'[ \t]{2,}', ' ', OOC_RE.sub(' ', str(r.get('text') or ''))).strip()
-        if r.get('from') == 'me' and not t and not r.get('img') and not r.get('sticker'):
+        if r.get('from') == 'me' and not t and not r.get('img') and not r.get('sticker') and not r.get('card'):
             continue
         view.append(dict(r, text=t))
     s['view'] = view
+    inv = ((s.get('gacha') or {}).get('inv') or {})
+    for k in [k for k in STICKERS if k in STK_GACHA and k not in inv]:    # 가챠로 아직 못 뽑은 이모티콘은 AI 도 못 씀
+        STICKERS.pop(k, None)
     return s
 
 
@@ -359,7 +362,10 @@ def history(store, cfg, n=None, days=None):
         if r.get('img'):
             return t + f"(사진을 보냄{' — 아래 첨부' if r.get('_new') else ''}) {r.get('text') or ''}".rstrip()
         if r.get('sticker'):
-            return t + f"(이모티콘: {STICKERS.get(r['sticker'], r['sticker'])}) {r.get('text') or ''}".rstrip()
+            return t + f"(이모티콘: {STK_LABEL.get(r['sticker'], r['sticker'])}) {r.get('text') or ''}".rstrip()
+        if r.get('card'):
+            c = r['card']
+            return t + f"(가챠에서 뽑은 [{c.get('r', '')}] {c.get('e', '')} '{c.get('name', '')}'을(를) 보여 줌 — {c.get('desc', '')}) {r.get('text') or ''}".rstrip()
         return t + r['text']
 
     def react(r):                   # 이모지 반응도 대화의 일부로 보이게
@@ -380,9 +386,12 @@ PHOTO = re.compile(r'\(\s*사진\s*[:：]\s*([^()]+?)\s*\)')
 STK_RE = re.compile(r'\[\s*이모티콘\s*[:：]\s*([^\]\s]+)\s*\]')
 try:
     with open('stickers/stickers.json', encoding='utf-8') as _f:
-        STICKERS = {x['id']: x['label'] for x in json.load(_f)}
+        _stk = json.load(_f)
+    STICKERS = {x['id']: x['label'] for x in _stk}
+    STK_GACHA = {x['id'] for x in _stk if x.get('gacha')}
 except (OSError, ValueError, KeyError, TypeError):
-    STICKERS = {}
+    STICKERS, STK_GACHA = {}, set()
+STK_LABEL = dict(STICKERS)
 
 
 def sticker_rule(cfg):
@@ -509,6 +518,11 @@ def make_chat(store, cfg):
                            f"{u}은(는) 이 메모를 볼 수 없다고 생각하고 솔직하게, 네 말투로. 쓸 게 없으면 그 줄은 쓰지 마.")
     if imgs:
         prompt += fix_josa(f'\n- {u}이(가) 사진을 보냈어 (첨부). 사진을 직접 보고 그 내용에 맞게 반응해.')
+    cards = [r['card'] for r in pending if r.get('card')]
+    if cards:
+        prompt += fix_josa(f"\n- {u}이(가) 가챠(뽑기)에서 뽑은 걸 너한테 보여 줬어. 네 성격대로 그 물건에 반응해 줘.")
+        if any(c.get('r') == 'SSR' for c in cards):
+            prompt += fix_josa(" 특히 SSR 카드는 아주 드물게 나오는 특별 카드야. 카드 설명의 주제로, 평소보다 진심이 담긴 특별한 말을 해 줘 (평소엔 잘 안 하는 말이면 더 좋아).")
     text, model = gemini(models(cfg, 'light'), system_prompt(cfg), prompt, temperature=float(C(cfg, 'temperature')),
                          think_level=think(cfg, 'chat'), images=imgs)
     at = stamp()

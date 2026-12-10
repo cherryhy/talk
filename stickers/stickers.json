@@ -30,5 +30,25 @@
  {
   "id": "dove_shy",
   "label": "부끄러워 (체리 얼굴이 빨개짐)"
+ },
+ {
+  "id": "dove_sheep",
+  "label": "양 세는 중, 평화 유지 (펭귄이 양을 안음)",
+  "gacha": true
+ },
+ {
+  "id": "dove_milk",
+  "label": "임무 완수! (펭귄이 훔친 우유병을 들고 있음)",
+  "gacha": true
+ },
+ {
+  "id": "dove_ring",
+  "label": "커플링 반짝 (체리가 반지를 자랑함)",
+  "gacha": true
+ },
+ {
+  "id": "dove_snow",
+  "label": "눈 온다, 따뜻하게 입어 (목도리 펭귄)",
+  "gacha": true
  }
 ]

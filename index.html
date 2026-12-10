@@ -14,7 +14,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-base="🍒">
 <div id="app">
 
   <!-- 채팅 -->
@@ -46,6 +46,12 @@
     <div class="scroll" id="lBody"></div>
   </section>
 
+  <!-- 가챠 -->
+  <section class="tab" id="tabGacha">
+    <header class="bar"><b class="bar-title">가챠</b><span class="g-pt" id="gPt"></span></header>
+    <div class="scroll" id="gBody"></div>
+  </section>
+
   <!-- 설정 -->
   <section class="tab" id="tabSettings">
     <header class="bar"><b class="bar-title">설정</b></header>
@@ -56,6 +62,7 @@
   <nav class="tabs">
     <button data-tab="tabChat" class="on"><span>💬</span>채팅</button>
     <button data-tab="tabLetters"><span>✉️</span>편지</button>
+    <button data-tab="tabGacha"><span>🎁</span>가챠</button>
     <button data-tab="tabSettings"><span>⚙️</span>설정</button>
   </nav>
 </div>

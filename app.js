@@ -131,6 +131,7 @@
     if (id === 'tabLetters') renderLetters();
     if (id === 'tabSettings' && !settingsDirty()) renderSettings();
     if (id === 'tabChat') scrollBottom();
+    if (id === 'tabGacha') renderGacha();
   }
   $$('.tabs button').forEach(function (b) { b.addEventListener('click', function () { goTab(b.dataset.tab); }); });
 
@@ -194,12 +195,15 @@
     cfg = r[0].data || {};
     setStore(r[1].data);
     applyProfile(); updateBusy();
+    checkin();
   }
   function setStore(d) {
     d = d || clone(CHAT_FALLBACK);
     d.chat = d.chat || []; d.letters = d.letters || {}; d.memory = d.memory || { summary: '', upto: '' };
     d.chat.sort(function (a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; });
     store = d;
+    applySkin(); paintStk();
+    if ($('#tabGacha') && $('#tabGacha').classList.contains('on')) renderGacha();
   }
   async function reload(quiet) {
     try { await loadAll(); renderChat(); if ($('#tabLetters').classList.contains('on')) renderLetters(); if (!quiet) toast('새로 불러왔어요', 1200); }
@@ -294,6 +298,7 @@
     var inner = '', parts = [];
     var photo = !me && PHOTO_RE.exec((m.text || '').trim());
     if (m.sticker) parts.push('<img class="stk" src="stickers/' + esc(m.sticker) + '.svg" alt="이모티콘">');
+    else if (m.card) parts.push(cardHTML(m.card));
     else if (photo) parts.push('<div class="photo"><i>📷</i><span>' + esc(photo[1]) + '</span></div>');
     else {
       if (m.img) parts.push('<img class="pic ' + (m.land ? 'land' : 'port') + '" data-img="' + esc(m.img) + '" alt="사진">');
@@ -322,7 +327,7 @@
   }
   function unanswered() {    // AI 가 아직 답하지 않은 내 메시지 (OOC 만 있던 것은 빼고)
     var upto = store.answered_upto || '';
-    return store.chat.filter(function (r) { return r.from === 'me' && r.at > upto && (oocStrip(r.text) || r.img || r.sticker); });
+    return store.chat.filter(function (r) { return r.from === 'me' && r.at > upto && (oocStrip(r.text) || r.img || r.sticker || r.card); });
   }
   function renderChat(keepPos) {
     var atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
@@ -371,7 +376,7 @@
     }
   });
   list.addEventListener('dblclick', function (e) { var chip = e.target.closest('[data-ooc]'); if (chip) editMsg(chip.closest('[data-mid]').dataset.mid); });
-  longPress(list, '.msg[data-mid]:not(.typing) .bub, .msg[data-mid] .photo, .msg[data-mid] .pic, .msg[data-mid] .chip, .msg[data-mid] .stk', function (el) {
+  longPress(list, '.msg[data-mid]:not(.typing) .bub, .msg[data-mid] .photo, .msg[data-mid] .pic, .msg[data-mid] .chip, .msg[data-mid] .stk, .msg[data-mid] .gcard', function (el) {
     openMsgMenu(el.closest('[data-mid]').dataset.mid);
   });
 
@@ -468,7 +473,7 @@
       }
       m.at = stamp();
       store.chat.push(m); renderChat(false);
-      await saveChat(function (d) { if (!d.chat.some(function (x) { return x.id === m.id; })) d.chat.push(m); }, '메시지');
+      await saveChat(function (d) { if (!d.chat.some(function (x) { return x.id === m.id; })) { d.chat.push(m); if (oocStrip(m.text) || m.img) msgPoint(d); } }, '메시지');
       renderChat();
       if (!oocStrip(m.text) && !m.img) { toast('다음 답부터 반영돼요'); return; }     // OOC 만 → 저장만
       clearTimeout(sendTimer);
@@ -485,7 +490,7 @@
   function paintStk() {
     var p = $('#stkPanel'); if (!p) return;
     $('#btnStk').classList.toggle('hide', !STK.length);
-    p.innerHTML = STK.map(function (x) { return '<button type="button" data-stk="' + esc(x.id) + '" aria-label="' + esc(x.label) + '"><img src="stickers/' + esc(x.id) + '.svg" alt=""></button>'; }).join('');
+    p.innerHTML = STK.filter(function (x) { return !x.gacha || owned(x.id); }).map(function (x) { return '<button type="button" data-stk="' + esc(x.id) + '" aria-label="' + esc(x.label) + '"><img src="stickers/' + esc(x.id) + '.svg" alt=""></button>'; }).join('');
   }
   $('#btnStk').addEventListener('mousedown', function (e) { e.preventDefault(); });   // 키보드가 먼저 닫히며 화면이 밀려 탭이 빗나가지 않게
   $('#btnStk').addEventListener('click', function () {
@@ -497,11 +502,193 @@
     var m = { id: uid('m'), from: 'me', text: '', sticker: sid, at: stamp() };
     store.chat.push(m); renderChat(false);
     try {
-      await saveChat(function (d) { if (!d.chat.some(function (x) { return x.id === m.id; })) d.chat.push(m); }, '이모티콘');
+      await saveChat(function (d) { if (!d.chat.some(function (x) { return x.id === m.id; })) { d.chat.push(m); msgPoint(d); } }, '이모티콘');
       renderChat();
       clearTimeout(sendTimer); sendTimer = setTimeout(runChat, 4000);
     } catch (e) { store.chat = store.chat.filter(function (x) { return x.id !== m.id; }); renderChat(); handleErr(e); }
   }
+
+
+  // ---------------------------------------------------------------- 가챠 (포인트 · 뽑기 · 도감)
+  //   전부 data/chat.json 의 gacha 칸에 (암호화돼서) 저장. AI 는 카드를 보여 줄 때만 부름.
+  var GACHA = { items: [], miss: [], byId: {} };
+  var RATES = [['miss', 15], ['N', 50], ['R', 25], ['SR', 8], ['SSR', 2]];
+  var COST1 = 10, COST10 = 90, START_PT = 30, DUP_BACK = 3, MSG_PT_MAX = 20;
+  var RNAME = { N: 'N', R: 'R', SR: 'SR', SSR: 'SSR' };
+  var KIND = [['card', '✨ 특별 카드', 'SSR'], ['sticker', '🧸 이모티콘', 'SR'], ['skin', '💬 말풍선 꾸미기', 'R'], ['prop', '🎀 소품', 'N · R']];
+  fetch('gacha/items.json', { cache: 'no-cache' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+    if (!j) return;
+    GACHA.items = j.items || []; GACHA.miss = j.miss || [];
+    GACHA.items.forEach(function (x) { GACHA.byId[x.id] = x; });
+    applySkin(); paintStk();
+    if ($('#tabGacha').classList.contains('on')) renderGacha();
+  }).catch(function () {});
+  function today() { return stamp().slice(0, 10); }
+  function gs() { var g = store.gacha || {}; return { pt: g.pt == null ? START_PT : g.pt, inv: g.inv || {}, skin: g.skin || '', day: g.day || '', msg: g.msg || {} }; }
+  function gEnsure(d) {
+    var g = d.gacha = d.gacha || {};
+    if (g.pt == null) g.pt = START_PT;
+    g.inv = g.inv || {}; g.msg = g.msg || { d: '', n: 0 };
+    return g;
+  }
+  function owned(id) { return !!gs().inv[id]; }
+  function msgPoint(d) {                      // 메시지 하나에 1P (하루 20P 까지)
+    var g = gEnsure(d), t = today();
+    if (g.msg.d !== t) g.msg = { d: t, n: 0 };
+    if (g.msg.n < MSG_PT_MAX) { g.msg.n++; g.pt++; }
+  }
+  function specialToday() {
+    var t = today(), md = t.slice(5), n = daysSince(cfg.anniv_start);
+    if (mmdd(cfg.bday_user) === md || mmdd(cfg.bday_ai) === md) return true;
+    if (cfg.anniv_start && n > 1 && (n % 100 === 0 || String(cfg.anniv_start).slice(5) === md)) return true;
+    return false;
+  }
+  var checking = false;
+  async function checkin() {                  // 하루 첫 접속 출석
+    var t = today();
+    if (checking || gs().day === t) return;
+    checking = true;
+    var bonus = specialToday() ? 30 : 10, got = false;
+    try {
+      await saveChat(function (d) { var g = gEnsure(d); got = false; if (g.day === t) return; g.day = t; g.pt += bonus; got = true; }, '출석');
+      if (got) toast((bonus > 10 ? '🎉 기념일 출석 +' : '🎁 출석 +') + bonus + 'P', 2200);
+    } catch (e) {} finally { checking = false; }
+  }
+  function applySkin() {
+    var it = GACHA.byId[gs().skin], b = document.body;
+    if (it && owned(it.id)) { b.classList.add('skinned'); b.style.setProperty('--skin-e', JSON.stringify(it.e || '')); }
+    else { b.classList.remove('skinned'); b.style.removeProperty('--skin-e'); }
+  }
+  function itemIcon(it) {
+    return it.type === 'sticker' ? '<img src="stickers/' + esc(it.id) + '.svg" alt="">' : '<span>' + esc(it.e || '🎁') + '</span>';
+  }
+  function cardHTML(c) {
+    var it = GACHA.byId[c.id] || c;
+    return '<div class="gcard r-' + esc(c.r || '') + '"><i>' + itemIcon(it) + '</i><div><small>' + esc(c.r || '') + '</small><b>' + esc(c.name || '') + '</b><em>' + esc(c.desc || '') + '</em></div></div>';
+  }
+  function roll() {
+    var sum = RATES.reduce(function (a, r) { return a + r[1]; }, 0), x = Math.random() * sum, rar = 'N';
+    for (var i = 0; i < RATES.length; i++) { x -= RATES[i][1]; if (x < 0) { rar = RATES[i][0]; break; } }
+    if (rar === 'miss') return { miss: true, line: GACHA.miss[Math.floor(Math.random() * GACHA.miss.length)] || '꽝!' };
+    var pool = GACHA.items.filter(function (it) { return it.r === rar; });
+    if (!pool.length) pool = GACHA.items.filter(function (it) { return it.r === 'N'; });
+    return { id: pool[Math.floor(Math.random() * pool.length)].id };
+  }
+  var pulling = false;
+  async function pull(n) {
+    if (pulling || !GACHA.items.length) return;
+    var cost = n > 1 ? COST10 : COST1;
+    if (gs().pt < cost) { toast('포인트가 ' + (cost - gs().pt) + 'P 모자라요. 대화하면 모여요!', 2500); return; }
+    pulling = true;
+    var res = [];
+    for (var i = 0; i < n; i++) res.push(roll());
+    if (n > 1 && !res.some(function (r) { return r.id && GACHA.byId[r.id].r !== 'N'; })) {   // 10회는 R 이상 하나 보장
+      var rs = GACHA.items.filter(function (it) { return it.r === 'R'; });
+      res[n - 1] = { id: rs[Math.floor(Math.random() * rs.length)].id };
+    }
+    fxOpen('<div class="g-fx"><div class="g-cap' + (res.some(function (r) { return r.id && GACHA.byId[r.id].r === 'SSR'; }) ? ' gold' : '') + '"><i></i><i></i></div><p>두근두근…</p></div>');
+    var wait = sleep(1300);
+    try {
+      await saveChat(function (d) {
+        var g = gEnsure(d);
+        if (g.pt < cost) { var er = new Error('포인트가 모자라요'); er.code = 'nopt'; throw er; }
+        g.pt -= cost;
+        var seen = {};
+        res.forEach(function (r) {
+          r.dup = false;
+          if (!r.id) return;
+          if (g.inv[r.id] || seen[r.id]) { r.dup = true; g.pt += DUP_BACK; }
+          seen[r.id] = 1;
+          g.inv[r.id] = (g.inv[r.id] || 0) + 1;
+        });
+        g.log = (g.log || []).concat(res.map(function (r) { return { at: stamp(), id: r.id || 'miss' }; })).slice(-60);
+      }, '가챠');
+      await wait;
+      showResults(res);
+    } catch (e) {
+      fxClose();
+      if (e.code === 'nopt') toast('포인트가 모자라요'); else handleErr(e);
+    } finally { pulling = false; renderGacha(); }
+  }
+  function fxOpen(h) { var m = $('#modal'); $('#modalIn').innerHTML = h; $('#modalIn').classList.add('g-modal'); m.classList.remove('hide'); m.onclick = null; }
+  function fxClose() { $('#modal').classList.add('hide'); $('#modalIn').classList.remove('g-modal'); $('#modal').onclick = null; }
+  function showResults(res) {
+    var one = res.length === 1;
+    var h = '<div class="g-res' + (one ? ' one' : '') + '">';
+    res.forEach(function (r, i) {
+      if (r.miss) {
+        h += '<div class="g-item miss" style="animation-delay:' + (i * 80) + 'ms"><i><span>💨</span></i><b>꽝</b>' + (one ? '<div class="g-line"><div class="av g-av"></div><p>' + esc(r.line) + '</p></div>' : '') + '</div>';
+        return;
+      }
+      var it = GACHA.byId[r.id];
+      h += '<div class="g-item r-' + it.r + '" style="animation-delay:' + (i * 80) + 'ms"><i>' + itemIcon(it) + '</i><small>' + it.r + (r.dup ? ' · 중복 +' + DUP_BACK + 'P' : ' · NEW') + '</small><b>' + esc(it.name) + '</b>' +
+        (one ? '<em>' + esc(it.desc) + '</em>' : '') + '</div>';
+    });
+    h += '</div>';
+    var misses = res.filter(function (r) { return r.miss; });
+    if (!one && misses.length) h += '<div class="g-line"><div class="av g-av"></div><p>' + esc(misses[0].line) + '</p></div>';
+    var ssr = res.filter(function (r) { return r.id && GACHA.byId[r.id].r === 'SSR'; })[0];
+    var showable = res.filter(function (r) { return r.id && GACHA.byId[r.id].type !== 'skin' && GACHA.byId[r.id].type !== 'sticker'; })[0];
+    var pick = ssr || (one ? showable : null);
+    h += '<div class="two">' + (pick ? '<button class="btn sub" id="gShow">' + esc(aiName()) + '에게 보여 주기</button>' : '') + '<button class="btn" id="gOk">확인</button></div>';
+    fxOpen(h);
+    $$('.g-av', $('#modalIn')).forEach(paintAvatar);
+    if (ssr) { $('#modalIn').classList.add('ssr'); if (navigator.vibrate) navigator.vibrate([30, 40, 30]); } else $('#modalIn').classList.remove('ssr');
+    $('#gOk').onclick = fxClose;
+    if (pick) $('#gShow').onclick = function () { fxClose(); showToAI(pick.id); };
+    $('#modal').onclick = function (e) { if (e.target === $('#modal')) fxClose(); };
+  }
+  async function showToAI(id) {
+    var it = GACHA.byId[id]; if (!it) return;
+    if (it.type === 'sticker') { goTab('tabChat'); return sendSticker(id); }
+    var m = { id: uid('m'), from: 'me', text: '', card: { id: it.id, type: it.type, r: it.r, e: it.e || '', name: it.name, desc: it.desc }, at: stamp() };
+    goTab('tabChat');
+    store.chat.push(m); renderChat(false);
+    try {
+      await saveChat(function (d) { if (!d.chat.some(function (x) { return x.id === m.id; })) d.chat.push(m); }, '가챠 보여 주기');
+      renderChat();
+      clearTimeout(sendTimer); sendTimer = setTimeout(runChat, 4000);
+    } catch (e) { store.chat = store.chat.filter(function (x) { return x.id !== m.id; }); renderChat(); handleErr(e); }
+  }
+  async function setSkin(id) {
+    try { await saveChat(function (d) { gEnsure(d).skin = id || ''; }, '말풍선 꾸미기'); toast(id ? '말풍선을 바꿨어요' : '기본 말풍선으로 돌렸어요'); renderGacha(); }
+    catch (e) { handleErr(e); }
+  }
+  function renderGacha() {
+    var g = gs(), b = $('#gBody'); if (!b) return;
+    $('#gPt').textContent = g.pt + 'P';
+    var total = GACHA.items.length, have = GACHA.items.filter(function (it) { return g.inv[it.id]; }).length;
+    var h = '<div class="g-machine"><div class="g-dome">' + ['#ff8fb1', '#ffd36e', '#8fd3ff', '#c3a6ff', '#9be3b4', '#ff6f8f', '#ffe3ec'].map(function (c, i) {
+      return '<i style="background:' + c + ';left:' + [14, 44, 70, 26, 56, 8, 78][i] + '%;bottom:' + [6, 4, 10, 26, 28, 30, 30][i] + '%"></i>'; }).join('') + '</div><div class="g-base"><span>GACHA</span><b></b></div></div>' +
+      '<div class="g-btns"><button class="btn" id="g1">1회 뽑기 <small>' + COST1 + 'P</small></button><button class="btn" id="g10">10회 뽑기 <small>' + COST10 + 'P</small></button></div>' +
+      '<p class="g-how">출석 +10P · 기념일·생일 출석 +30P · 메시지 1개 +1P (하루 ' + MSG_PT_MAX + 'P까지) · 중복은 +' + DUP_BACK + 'P<br>꽝 15% · N 50% · R 25% · SR 8% · SSR 2% · 10회 뽑기는 R 이상 하나 보장</p>' +
+      '<h3 class="g-h">도감 <small>' + have + ' / ' + total + '</small></h3>';
+    KIND.forEach(function (k) {
+      var list = GACHA.items.filter(function (it) { return it.type === k[0]; });
+      h += '<div class="g-sec"><div class="g-sh">' + k[1] + ' <small>' + k[2] + '</small></div><div class="g-grid">';
+      if (k[0] === 'skin') h += '<button class="g-cell have' + (!g.skin ? ' on' : '') + '" data-skin=""><i><span>' + (document.body.dataset.base || '🍒') + '</span></i><b>기본</b></button>';
+      list.forEach(function (it) {
+        var n = g.inv[it.id];
+        h += n ? '<button class="g-cell have r-' + it.r + (k[0] === 'skin' && g.skin === it.id ? ' on' : '') + '" data-gid="' + esc(it.id) + '"><i>' + itemIcon(it) + '</i><b>' + esc(it.name) + '</b>' + (n > 1 ? '<u>×' + n + '</u>' : '') + '</button>'
+               : '<div class="g-cell lock"><i><span>?</span></i><b>???</b></div>';
+      });
+      h += '</div></div>';
+    });
+    b.innerHTML = h;
+    $('#g1').onclick = function () { pull(1); };
+    $('#g10').onclick = function () { pull(10); };
+  }
+  $('#gBody').addEventListener('click', function (e) {
+    var sk = e.target.closest('[data-skin]');
+    if (sk) return setSkin('');
+    var c = e.target.closest('[data-gid]'); if (!c) return;
+    var it = GACHA.byId[c.dataset.gid]; if (!it) return;
+    var items = [];
+    if (it.type === 'skin') items.push(gs().skin === it.id ? { label: '기본 말풍선으로', fn: function () { setSkin(''); } } : { label: '💬 말풍선에 적용', fn: function () { setSkin(it.id); } });
+    else if (it.type === 'sticker') items.push({ label: '🧸 채팅에서 보내기', fn: function () { showToAI(it.id); } });
+    else items.push({ label: '🎁 ' + aiName() + '에게 보여 주기', fn: function () { showToAI(it.id); } });
+    menu('[' + it.r + '] ' + it.name + ' — ' + it.desc, items);
+  });
 
   async function runChat() {
     clearTimeout(sendTimer);
