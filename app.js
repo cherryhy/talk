@@ -11,7 +11,8 @@
   var DEF = {
     ai_name: 'AI', user_name: '나', timezone: 'Asia/Seoul', temperature: 0.95, max_bubbles: 4, one_sentence: false,
     max_chat_replies_per_day: 60, max_letter_replies: 5, memory_every: 40, memory_chars: 600, history: 30, history_days: 3,
-    nudge_on: true, nudge_hours: 4, nudge_per_day: 2, push_replies: false
+    nudge_on: true, nudge_hours: 4, nudge_per_day: 2, push_replies: false,
+    reply_wait: 4, emoji_rare: '', emoji_window: 20
   };
   var PUSHF = 'data/push.json';
   var PROMPT_DEF = {
@@ -295,6 +296,16 @@
     });
     return h;
   }
+  function waitMs() { var v = Number(C('reply_wait')); return Math.max(1, isNaN(v) ? 4 : v) * 1000; }
+  function waitLabel() { var s = waitMs() / 1000; return s >= 60 ? (Math.round(s / 6) / 10) + '분' : s + '초'; }
+  function lastMineAt() { var p = unanswered(); return p.length ? Date.parse(p[p.length - 1].at) || 0 : 0; }
+  function armWait() {                 // 마지막 내 메시지 뒤 설정한 시간만큼 기다렸다 답장 (앱을 다시 열어도 이어서)
+    clearTimeout(sendTimer); sendTimer = null;
+    if (!unanswered().length || busyWith('chat') || chatFailed) return;
+    var left = lastMineAt() + waitMs() - Date.now();
+    if (left < -3 * 60 * 1000) return;           // 오래전 일이면 ↻ 버튼으로
+    sendTimer = setTimeout(runChat, Math.max(0, left));
+  }
   function unanswered() {    // AI 가 아직 답하지 않은 내 메시지 (OOC 만 있던 것은 빼고)
     var upto = store.answered_upto || '';
     return store.chat.filter(function (r) { return r.from === 'me' && r.at > upto && (oocStrip(r.text) || r.img); });
@@ -310,10 +321,11 @@
     var retryId = null;
     if (!typing && pend.length) {
       var lastMine = pend[pend.length - 1];
-      if (chatFailed || ageMs(lastMine.at) > 3 * 60 * 1000) retryId = lastMine.id;
+      if (chatFailed || ageMs(lastMine.at) > waitMs() + 3 * 60 * 1000) retryId = lastMine.id;
     }
     var h = start > 0 ? '<div class="more">위로 올리면 더 보여요</div>' : '';
     h += bubblesHTML(rows, { retryId: retryId });
+    if (!typing && pend.length && !retryId && waitMs() >= 15000) h += '<div class="wait now-wait">' + esc(aiName()) + iga(aiName()) + ' 읽는 중 <button class="mini" data-now="1">지금 답장 받기</button></div>';
     if (typing) h += '<div class="msg ai first typing"><div class="av"></div><div class="col"><div class="name">' + esc(aiName()) + '</div><div class="line"><div class="bub"><i></i><i></i><i></i></div></div></div></div>';
     if (!all.length && !typing) h = '<div class="empty">' + esc(aiName()) + '에게 첫 메시지를 보내 보세요</div>';
     list.innerHTML = h;
@@ -336,6 +348,7 @@
     var img = e.target.closest('img[data-img]');
     if (img && img.src) return showImage(img.src);
     if (e.target.closest('[data-retry]')) { chatFailed = false; renderChat(); return runChat(); }
+    if (e.target.closest('[data-now]')) { return runChat(); }
     var chip = e.target.closest('[data-ooc]');
     if (chip) {                                  // 두 번 누르면 원문 수정 창
       var id = chip.closest('[data-mid]').dataset.mid, now = Date.now();
@@ -420,8 +433,7 @@
       await saveChat(function (d) { if (!d.chat.some(function (x) { return x.id === m.id; })) d.chat.push(m); }, '메시지');
       renderChat();
       if (!oocStrip(m.text) && !m.img) { toast('다음 답부터 반영돼요'); return; }     // OOC 만 → 저장만
-      clearTimeout(sendTimer);
-      sendTimer = setTimeout(runChat, 4000);                                          // 4초 더 안 보내면 답장
+      armWait();                                                                      // 설정한 시간 더 안 보내면 답장 (기본 4초)
     } catch (e) {
       store.chat = store.chat.filter(function (x) { return x.id !== m.id; }); renderChat();
       if (!input.value) input.value = text; autosize();
@@ -429,7 +441,7 @@
     } finally { sending = false; autosize(); }
   }
   async function runChat() {
-    clearTimeout(sendTimer);
+    clearTimeout(sendTimer); sendTimer = null;
     if (!unanswered().length) return;
     renderChat();
     var r = await requestAI('chat');
@@ -569,7 +581,8 @@
   function setPath(o, p, v) { var ks = p.split('.'), last = ks.pop(); ks.forEach(function (k) { if (typeof o[k] !== 'object' || o[k] === null) o[k] = {}; o = o[k]; }); o[last] = v; }
   var FIELDS = ['ai_name', 'user_name', 'timezone', 'ai_photo', 'prompt.character', 'prompt.user', 'prompt.examples', 'prompt.rules', 'prompt.chat', 'prompt.letter', 'prompt.reply', 'prompt.photo',
     'models.main', 'models.light', 'think.chat', 'think.letter', 'temperature', 'max_bubbles', 'one_sentence', 'max_chat_replies_per_day', 'max_letter_replies',
-    'memory_every', 'memory_chars', 'history', 'history_days', 'nudge_on', 'nudge_hours', 'nudge_per_day', 'push_replies'];
+    'memory_every', 'memory_chars', 'history', 'history_days', 'nudge_on', 'nudge_hours', 'nudge_per_day', 'push_replies',
+    'reply_wait', 'emoji_rare', 'emoji_window'];
   function changed() { return FIELDS.filter(function (p) { return JSON.stringify(getPath(draft, p)) !== JSON.stringify(getPath(orig, p)); }); }
   function settingsDirty() { return !!(orig && draft && changed().length); }
   function markDirty() { $('#saveBar').classList.toggle('hide', !settingsDirty()); }
@@ -610,7 +623,8 @@
       ta('prompt.chat', '메시지 쓰는 법', '비우면 아래 회색 글자대로', { ph: PROMPT_DEF.chat }) +
       ta('prompt.letter', '편지 쓰는 법', '비우면 아래 회색 글자대로', { ph: PROMPT_DEF.letter }) +
       ta('prompt.reply', '답글 쓰는 법', '편지에 단 내 답장에 AI가 다는 답글', { ph: PROMPT_DEF.reply }) +
-      ta('prompt.photo', '사진 규칙', "AI가 (사진: 설명) 카드를 보내는 규칙. 아예 안 보내게 하려면 '사진은 보내지 마.'", { ph: PROMPT_DEF.photo }) + '</div>';
+      ta('prompt.photo', '사진 규칙', "AI가 (사진: 설명) 카드를 보내는 규칙. 아예 안 보내게 하려면 '사진은 보내지 마.'", { ph: PROMPT_DEF.photo }) +
+      '<div class="two">' + txt('emoji_rare', '가끔만 쓸 이모지', '예: 🧊🐯 — 띄어쓰기로 여러 개', 'text') + txt('emoji_window', '이모지 간격', '최근 답장 N개 안에 썼으면 다음엔 빼요', 'number') + '</div></div>';
     h += '<div class="sec"><h3>AI</h3><p class="desc">Google AI Studio의 모델 목록에서 이름을 복사해 넣으세요. 한 줄에 하나, 위에서부터 시도해요 (틀리거나 한도가 차면 다음 줄).</p>' +
       '<div class="field"><label>편지용 모델</label><textarea data-p="models.main" data-lines="1" placeholder="모델 이름">' + esc((draft.models.main || []).join('\n')) + '</textarea></div>' +
       '<div class="field"><label>메시지용 모델</label><textarea data-p="models.light" data-lines="1" placeholder="모델 이름 (메시지·답글·기억 정리)">' + esc((draft.models.light || []).join('\n')) + '</textarea></div>' +
@@ -618,6 +632,7 @@
       '<div class="field"><div class="lab">생각 단계 · 편지</div>' + seg('think.letter', THINK) + '<div class="hint">높을수록 깊지만 느리고 무료 한도를 빨리 써요.</div></div>' +
       '<div class="field"><div class="lab">창의성 (temperature)</div><div class="rng"><input type="range" min="0" max="2" step="0.05" data-p="temperature" value="' + esc(draft.temperature) + '"><b id="tVal">' + esc(draft.temperature) + '</b></div></div>' +
       '<div class="field"><div class="lab">말풍선 최대 개수</div><div class="rng"><input type="range" min="1" max="8" step="1" data-p="max_bubbles" value="' + esc(draft.max_bubbles) + '"><b id="bVal">' + esc(draft.max_bubbles) + '</b></div></div>' +
+      txt('reply_wait', '답장 기다리는 시간 (초)', '마지막 메시지를 보내고 이만큼 더 안 보내면 답장해요. 여러 번 나눠 보내려면 늘리세요 (예: 180 = 3분). 기다리는 동안 앱을 닫으면 다음에 열 때 답장해요.', 'number') +
       '<label class="toggle"><span>말풍선 하나에 한 문장씩 끊기</span><input type="checkbox" class="sw" data-p="one_sentence"' + (draft.one_sentence ? ' checked' : '') + '></label>' +
       '<div class="two">' + txt('max_chat_replies_per_day', '하루 답장 한도', '', 'number') + txt('max_letter_replies', '편지 답글 한도', '', 'number') + '</div>' +
       '<div class="two">' + txt('memory_every', '기억 정리 주기', '메시지 N개마다', 'number') + txt('memory_chars', '기억 길이', '글자 수', 'number') + '</div>' +
@@ -925,6 +940,7 @@
       handleErr(e);
     }
     renderChat(false);
+    armWait();
   }
   autosize();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});

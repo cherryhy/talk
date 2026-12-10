@@ -134,6 +134,9 @@ DEFAULTS = {
     'nudge_hours': 4,          # 이만큼 조용하면 먼저 연락
     'nudge_per_day': 2,        # 하루 최대 선톡 수
     'push_replies': False,     # 답장·편지·답글도 폰 알림
+    'reply_wait': 4,           # 답장 전에 기다리는 시간 (초, 화면에서 씀)
+    'emoji_rare': '',          # 가끔만 쓸 이모지 (띄어쓰기로 여러 개)
+    'emoji_window': 20,        # 최근 답장 N개 안에 썼으면 다음 답장에서 뺌
 }
 
 
@@ -375,6 +378,65 @@ def bubbles(cfg, text):
     return parts or ['…']
 
 
+# ---------------------------------------------------------------- 연락 간격 · 가끔만 쓸 이모지
+def ago(sec):
+    m = int(sec // 60)
+    if m < 2:
+        return '방금'
+    if m < 60:
+        return f'{m}분'
+    h = m // 60
+    if h < 48:
+        return f'{h}시간' + (f' {m % 60}분' if h < 3 and m % 60 >= 10 else '')
+    return f'{h // 24}일'
+
+
+def gap_note(store, cfg, first_at):
+    """AI 의 마지막 메시지 뒤 얼마 만에 내가 연락했는지"""
+    prev = [r['at'] for r in store['chat'] if r['from'] == 'ai' and r['at'] < first_at]
+    if not prev:
+        return ''
+    try:
+        sec = (datetime.fromisoformat(first_at) - datetime.fromisoformat(max(prev))).total_seconds()
+    except ValueError:
+        return ''
+    u = C(cfg, 'user_name')
+    note = fix_josa(f"# 연락 간격\n네 마지막 메시지 뒤 {ago(sec)} 만에 {u}이(가) 연락했어.")
+    if sec >= 3 * 3600:
+        note += ' 꽤 오랜만이야. 그 시간을 자연스럽게 알아채고 너답게 반응해 (따지거나 캐묻지는 말고).'
+    return note + '\n\n'
+
+
+def rare_tokens(cfg):
+    return [t for t in str(C(cfg, 'emoji_rare') or '').split() if t.strip()]
+
+
+def rare_rule(cfg):
+    toks = rare_tokens(cfg)
+    return f"\n- {' '.join(toks)} 는 아주 가끔, 정말 특별한 순간에만 써. 습관처럼 붙이지 마." if toks else ''
+
+
+def limit_rare(store, cfg, parts):
+    """최근 답장 N개 안에 이미 썼으면 이번 답장에서 뺌"""
+    toks = rare_tokens(cfg)
+    if not toks:
+        return parts
+    n = max(1, int(C(cfg, 'emoji_window') or 20))
+    recent = [r.get('text') or '' for r in store['chat'] if r['from'] == 'ai'][-n:]
+    used = [t for t in toks if any(t in x for x in recent)]
+    out, seen = [], False
+    for p in parts:
+        for t in toks:
+            if t in p and (t in used or seen):
+                p = p.replace(t, '')
+            elif t in p:
+                seen = True                 # 한 답장 안에서도 한 번만
+        p = re.sub(r'[ \t]{2,}', ' ', p).strip()
+        if p:
+            out.append(p)
+    return out or parts
+
+
 # ---------------------------------------------------------------- 내 메시지에 답장
 def new_photos(store, pending):
     out = []
@@ -405,17 +467,19 @@ def make_chat(store, cfg):
     u = C(cfg, 'user_name')
     prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}. {u}이(가) 메시지를 보냈어. 이어서 답장해.\n\n") +
               f"# 기억 (지금까지 알게 된 것)\n{memory(store)}\n\n"
-              f"# 최근 편지\n{clip((store['letters'].get(max(store['letters'] or [''])) or {}).get('body'), 400) or '(없음)'}\n\n"
+              f"# 최근 편지\n{clip((store['letters'].get(max(store['letters'] or [''])) or {}).get('body'), 400) or '(없음)'}\n\n" +
+              gap_note(store, cfg, pending[0]['at']) +
               f"# 대화 (마지막이 방금 온 메시지)\n{history(store, cfg)}\n\n"
               f"# 쓰는 법\n{names(cfg, P(cfg, 'chat', '짧은 말풍선 1~3개. 메신저처럼 자연스럽게.'))}\n"
-              f"- 말풍선마다 줄을 바꿔. 메시지 본문만, 최대 {C(cfg, 'max_bubbles')}줄.\n"
-              f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}")
+              f"- 말풍선마다 줄을 바꿔. 메시지 본문만, 최대 {C(cfg, 'max_bubbles')}줄.\n" +
+              fix_josa(f"- {C(cfg, 'user_name')}이(가) 메시지를 여러 개로 나눠 보냈으면 전부 읽고 한꺼번에 답해.\n") +
+              f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}{rare_rule(cfg)}")
     if imgs:
         prompt += fix_josa(f'\n- {u}이(가) 사진을 보냈어 (첨부). 사진을 직접 보고 그 내용에 맞게 반응해.')
     text, model = gemini(models(cfg, 'light'), system_prompt(cfg), prompt, temperature=float(C(cfg, 'temperature')),
                          think_level=think(cfg, 'chat'), images=imgs)
     at = stamp()
-    patch = {'chat': [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model} for b in bubbles(cfg, text)],
+    patch = {'chat': [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model} for b in limit_rare(store, cfg, bubbles(cfg, text))],
              'answered_upto': max(r['at'] for r in pending)}
     mem = make_memory(store, cfg, extra_chat=patch['chat'])
     if mem:
@@ -530,7 +594,7 @@ def make_nudge(store, cfg):
               f"# 최근 대화\n{history(store, cfg, n=20, days=2)}\n\n"
               f"# 쓰는 법\n{names(cfg, P(cfg, 'chat', '짧은 말풍선 1~3개. 메신저처럼 자연스럽게.'))}\n"
               f"- 말풍선마다 줄을 바꿔. 메시지 본문만, 최대 {min(3, int(C(cfg, 'max_bubbles')))}줄.\n"
-              f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}")
+              f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}{rare_rule(cfg)}")
     try:
         text, model = gemini(models(cfg, 'light'), system_prompt(cfg), prompt,
                              temperature=float(C(cfg, 'temperature')), think_level=think(cfg, 'chat'))
@@ -538,7 +602,7 @@ def make_nudge(store, cfg):
         print('[선톡 건너뜀]', str(e).split('\n')[0])
         return None
     at = stamp()
-    rows = [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model, 'nudge': True} for b in bubbles(cfg, text)][:3]
+    rows = [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model, 'nudge': True} for b in limit_rare(store, cfg, bubbles(cfg, text))][:3]
     first = next((r['text'] for r in rows if not PHOTO.fullmatch(r['text'])), '사진을 보냈어요')
     return {'chat': rows, 'push': {'title': C(cfg, 'ai_name'), 'body': clip(first, 90), 'tag': 'nudge'}}
 
