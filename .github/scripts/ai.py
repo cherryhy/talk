@@ -134,6 +134,7 @@ DEFAULTS = {
     'nudge_hours': 4,          # 이만큼 조용하면 먼저 연락
     'nudge_per_day': 2,        # 하루 최대 선톡 수
     'push_replies': False,     # 답장·편지·답글도 폰 알림
+    'react_on': True,          # AI가 가끔 내 메시지에 이모지 반응
 }
 
 
@@ -323,7 +324,14 @@ def history(store, cfg, n=None, days=None):
         if r.get('img'):
             return t + f"(사진을 보냄{' — 아래 첨부' if r.get('_new') else ''}) {r.get('text') or ''}".rstrip()
         return t + r['text']
-    return '\n'.join(line(r) for r in rows)
+
+    def react(r):                   # 이모지 반응도 대화의 일부로 보이게
+        e = r.get('react_ai') if r['from'] == 'me' else r.get('react_me')
+        if not e:
+            return ''
+        by = C(cfg, 'ai_name') if r['from'] == 'me' else C(cfg, 'user_name')
+        return f' [{by}의 반응 {e}]'
+    return '\n'.join(line(r) + react(r) for r in rows)
 
 
 def memory(store):
@@ -332,6 +340,7 @@ def memory(store):
 
 # ---------------------------------------------------------------- 답을 말풍선으로
 PHOTO = re.compile(r'\(\s*사진\s*[:：]\s*([^()]+?)\s*\)')
+REACT = re.compile(r'\s*`?\s*반응\s*[:：]\s*(\S{1,8}?)\s*`?\s*(?:\n|$)')
 PHOTO_RULE = ('- 아주 가끔(대화 여러 번에 한 번 정도), 상황에 어울릴 때만 사진을 보낼 수 있어. '
               '그때는 말풍선 하나를 통째로 (사진: 무엇을 찍은 사진인지 짧은 설명) 형식으로 써. 괄호는 사진에만 써.')
 SENT_END = re.compile(r'(?<=[.!?…~])\s+(?=\S)')
@@ -410,13 +419,24 @@ def make_chat(store, cfg):
               f"# 쓰는 법\n{names(cfg, P(cfg, 'chat', '짧은 말풍선 1~3개. 메신저처럼 자연스럽게.'))}\n"
               f"- 말풍선마다 줄을 바꿔. 메시지 본문만, 최대 {C(cfg, 'max_bubbles')}줄.\n"
               f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}")
+    if C(cfg, 'react_on'):
+        prompt += fix_josa(f"\n- {u}의 마지막 메시지에 마음이 움직였을 때만(대화 서너 번에 한 번쯤) 맨 첫 줄에 `반응: 😢`처럼 이모지 하나를 써. "
+                           "메신저에서 말풍선에 이모지 반응을 다는 거야. 안 달 거면 그 줄은 아예 쓰지 마.")
     if imgs:
         prompt += fix_josa(f'\n- {u}이(가) 사진을 보냈어 (첨부). 사진을 직접 보고 그 내용에 맞게 반응해.')
     text, model = gemini(models(cfg, 'light'), system_prompt(cfg), prompt, temperature=float(C(cfg, 'temperature')),
                          think_level=think(cfg, 'chat'), images=imgs)
     at = stamp()
+    emoji = None
+    m = REACT.match(text or '')
+    if m:
+        text = text[m.end():]
+        if not re.search(r'[0-9A-Za-z가-힣ㄱ-ㅎ]', m.group(1)):
+            emoji = m.group(1)
     patch = {'chat': [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model} for b in bubbles(cfg, text)],
              'answered_upto': max(r['at'] for r in pending)}
+    if emoji and C(cfg, 'react_on'):
+        patch['react'] = {pending[-1]['id']: emoji}
     mem = make_memory(store, cfg, extra_chat=patch['chat'])
     if mem:
         patch['memory'] = mem
@@ -603,6 +623,10 @@ def apply(store, patch):
     for r in patch.get('chat') or []:
         if r['id'] not in ids:
             store['chat'].append(r)
+    for rid, e in (patch.get('react') or {}).items():      # AI가 단 이모지 반응
+        for r in store['chat']:
+            if r.get('id') == rid:
+                r['react_ai'] = e
     if patch.get('answered_upto') and patch['answered_upto'] > (store.get('answered_upto') or ''):
         store['answered_upto'] = patch['answered_upto']
     lt = patch.get('letter')

@@ -11,7 +11,7 @@
   var DEF = {
     ai_name: 'AI', user_name: '나', timezone: 'Asia/Seoul', temperature: 0.95, max_bubbles: 4, one_sentence: false,
     max_chat_replies_per_day: 60, max_letter_replies: 5, memory_every: 40, memory_chars: 600, history: 30, history_days: 3,
-    nudge_on: true, nudge_hours: 4, nudge_per_day: 2, push_replies: false
+    nudge_on: true, nudge_hours: 4, nudge_per_day: 2, push_replies: false, react_on: true
   };
   var PUSHF = 'data/push.json';
   var PROMPT_DEF = {
@@ -278,7 +278,8 @@
       else if (!m.img) parts.push('<div class="bub top">' + esc(m.text || '') + '</div>');
     }
     inner = parts.length > 1 ? '<div class="stack">' + parts.join('') + '</div>' : parts.join('');
-    var meta = '<div class="meta">' + (m.fav ? '<span class="fav">♥</span>' : '') +
+    var rx = me ? m.react_ai : m.react_me;
+    var meta = '<div class="meta">' + (rx ? '<span class="react" data-react="1">' + esc(rx) + '</span>' : '') + (m.fav ? '<span class="fav">♥</span>' : '') +
       (opts.retry ? '<button class="retry" data-retry="1" aria-label="다시 요청">↻</button>' : '') +
       (last ? '<span>' + esc(hm(m.at)) + '</span>' : '') + '</div>';
     return '<div class="msg ' + (me ? 'me' : 'ai') + (first ? ' first' : '') + '" data-mid="' + esc(m.id) + '">' +
@@ -336,6 +337,8 @@
     var img = e.target.closest('img[data-img]');
     if (img && img.src) return showImage(img.src);
     if (e.target.closest('[data-retry]')) { chatFailed = false; renderChat(); return runChat(); }
+    var rb = e.target.closest('[data-react]');
+    if (rb) { var mm = findMsg(rb.closest('[data-mid]').dataset.mid); if (mm && mm.from === 'ai') return reactPicker(mm.id); return; }
     var chip = e.target.closest('[data-ooc]');
     if (chip) {                                  // 두 번 누르면 원문 수정 창
       var id = chip.closest('[data-mid]').dataset.mid, now = Date.now();
@@ -351,12 +354,36 @@
   function findMsg(id) { return store.chat.filter(function (m) { return m.id === id; })[0]; }
   function openMsgMenu(id) {
     var m = findMsg(id); if (!m) return;
-    menu(m.text || '(사진)', [
+    var items = [
       { label: m.fav ? '♥ 하트 빼기' : '♡ 하트', fn: function () { toggleFav(id); } },
       { label: '수정', fn: function () { editMsg(id); } },
       { label: '복사', fn: function () { copyText(m.text || ''); } },
       { label: '삭제', danger: true, fn: function () { deleteMsg(id); } }
-    ]);
+    ];
+    if (m.from === 'ai') items.splice(1, 0, { label: '😊 반응 달기', fn: function () { reactPicker(id); } });
+    menu(m.text || '(사진)', items);
+  }
+  var REACTS = ['❤️', '😂', '🥺', '😢', '😮', '👍', '🔥', '😡'];
+  function reactPicker(id) {
+    var m = findMsg(id); if (!m) return;
+    var box = $('#menuIn'), wrap = $('#menu');
+    box.innerHTML = '<div class="prev">' + esc(m.text || '(사진)') + '</div><div class="emoji-row">' +
+      REACTS.map(function (e) { return '<button data-e="' + e + '" class="' + (m.react_me === e ? 'on' : '') + '">' + e + '</button>'; }).join('') + '</div>' +
+      (m.react_me ? '<button data-e="">반응 지우기</button>' : '');
+    wrap.classList.remove('hide');
+    wrap.onclick = function (ev) {
+      var b = ev.target.closest('button[data-e]');
+      if (b || ev.target === wrap) { wrap.classList.add('hide'); wrap.onclick = null; }
+      if (b) setReact(id, b.dataset.e);
+    };
+  }
+  async function setReact(id, e) {
+    var m = findMsg(id); if (!m) return;
+    var old = m.react_me;
+    if (e) m.react_me = e; else delete m.react_me;
+    renderChat(true);
+    try { await saveChat(function (d) { d.chat.forEach(function (x) { if (x.id === id) { if (e) x.react_me = e; else delete x.react_me; } }); }, '반응'); renderChat(true); }
+    catch (er) { if (old) m.react_me = old; else delete m.react_me; renderChat(true); handleErr(er); }
   }
   async function toggleFav(id) {
     var m = findMsg(id); if (!m) return;
@@ -569,7 +596,7 @@
   function setPath(o, p, v) { var ks = p.split('.'), last = ks.pop(); ks.forEach(function (k) { if (typeof o[k] !== 'object' || o[k] === null) o[k] = {}; o = o[k]; }); o[last] = v; }
   var FIELDS = ['ai_name', 'user_name', 'timezone', 'ai_photo', 'prompt.character', 'prompt.user', 'prompt.examples', 'prompt.rules', 'prompt.chat', 'prompt.letter', 'prompt.reply', 'prompt.photo',
     'models.main', 'models.light', 'think.chat', 'think.letter', 'temperature', 'max_bubbles', 'one_sentence', 'max_chat_replies_per_day', 'max_letter_replies',
-    'memory_every', 'memory_chars', 'history', 'history_days', 'nudge_on', 'nudge_hours', 'nudge_per_day', 'push_replies'];
+    'memory_every', 'memory_chars', 'history', 'history_days', 'nudge_on', 'nudge_hours', 'nudge_per_day', 'push_replies', 'react_on'];
   function changed() { return FIELDS.filter(function (p) { return JSON.stringify(getPath(draft, p)) !== JSON.stringify(getPath(orig, p)); }); }
   function settingsDirty() { return !!(orig && draft && changed().length); }
   function markDirty() { $('#saveBar').classList.toggle('hide', !settingsDirty()); }
@@ -618,6 +645,7 @@
       '<div class="field"><div class="lab">생각 단계 · 편지</div>' + seg('think.letter', THINK) + '<div class="hint">높을수록 깊지만 느리고 무료 한도를 빨리 써요.</div></div>' +
       '<div class="field"><div class="lab">창의성 (temperature)</div><div class="rng"><input type="range" min="0" max="2" step="0.05" data-p="temperature" value="' + esc(draft.temperature) + '"><b id="tVal">' + esc(draft.temperature) + '</b></div></div>' +
       '<div class="field"><div class="lab">말풍선 최대 개수</div><div class="rng"><input type="range" min="1" max="8" step="1" data-p="max_bubbles" value="' + esc(draft.max_bubbles) + '"><b id="bVal">' + esc(draft.max_bubbles) + '</b></div></div>' +
+      '<label class="toggle"><span>캐릭터가 가끔 내 메시지에 이모지 반응</span><input type="checkbox" class="sw" data-p="react_on"' + (draft.react_on ? ' checked' : '') + '></label>' +
       '<label class="toggle"><span>말풍선 하나에 한 문장씩 끊기</span><input type="checkbox" class="sw" data-p="one_sentence"' + (draft.one_sentence ? ' checked' : '') + '></label>' +
       '<div class="two">' + txt('max_chat_replies_per_day', '하루 답장 한도', '', 'number') + txt('max_letter_replies', '편지 답글 한도', '', 'number') + '</div>' +
       '<div class="two">' + txt('memory_every', '기억 정리 주기', '메시지 N개마다', 'number') + txt('memory_chars', '기억 길이', '글자 수', 'number') + '</div>' +
