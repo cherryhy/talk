@@ -369,6 +369,8 @@ def history(store, cfg, n=None, days=None):
             c = r['card']
             if c.get('miss'):
                 return t + '(가챠를 뽑았는데 꽝이 나옴)'
+            if c.get('handed'):
+                return t + f"(갖고 있던 {c.get('e', '')} '{c.get('name', '')}'을(를) 달라고 해서 줌)"
             return t + f"(가챠를 뽑았는데 [{c.get('r', '')}] {c.get('e', '')} '{c.get('name', '')}'이(가) 나옴 → {'선물로 줌' if c.get('gift') else '자기가 가짐'})"
         if r.get('card'):
             c = r['card']
@@ -407,6 +409,7 @@ except (OSError, ValueError, AttributeError):
     GACHA_ITEMS, GACHA_MISS = [], []
 GACHA_RATES = [('miss', 15), ('N', 50), ('R', 25), ('SR', 8), ('SSR', 2)]
 GACHA_EVERY = 5                 # 답장 몇 번에 한 번쯤 AI 가 뽑는지
+GIVE_RE = re.compile(r'^[ \t]*`?[ \t]*선물[ \t]*[:：][ \t]*(.+?)[ \t]*`?[ \t]*$', re.M)
 GACHA_RE = re.compile(r'^[ \t]*`?[ \t]*가챠[ \t]*[:：][ \t]*(.+?)[ \t]*`?[ \t]*$', re.M)
 
 
@@ -555,6 +558,12 @@ def make_chat(store, cfg):
             prompt += fix_josa(f"\n- 방금 너도 가챠(뽑기)를 한 번 돌렸는데 [{pulled['r']}] {pulled['e']} '{pulled['name']}'({pulled['desc']})이(가) 나왔어. "
                                f"답장 중에 네 성격대로 자연스럽게 그 얘기를 해. 대부분은 네가 갖고 자랑하지만, 마음에 들거나 {u}이(가) 좋아할 것 같으면 {u}에게 선물해도 돼. "
                                f"맨 마지막 줄에 `가챠: 선물` 또는 `가챠: 내 거`를 써.")
+    coll = {k: v for k, v in ((store.get('gacha') or {}).get('ai_inv') or {}).items() if v > 0}
+    by_id = {it['id']: it for it in GACHA_ITEMS}
+    coll = {k: v for k, v in coll.items() if k in by_id}
+    if coll:
+        prompt += fix_josa("\n- 네가 가챠로 뽑아서 갖고 있는 것: " + ' / '.join(f"{k} = {by_id[k]['e']} {by_id[k]['name']}" + (f' ×{v}' if v > 1 else '') for k, v in coll.items()) +
+                           f". {u}이(가) 이 중에 뭘 달라고 조르거나 갖고 싶어 하면, 네 성격대로 반응하고(투덜대거나 놀려도 되지만 결국 주는 경우가 많아) 줄 거면 맨 마지막 줄에 `선물: 아이디`를 써. 안 줄 거면 그 줄은 쓰지 마.")
     if imgs:
         prompt += fix_josa(f'\n- {u}이(가) 사진을 보냈어 (첨부). 사진을 직접 보고 그 내용에 맞게 반응해.')
     cards = [r['card'] for r in pending if r.get('card')]
@@ -571,6 +580,8 @@ def make_chat(store, cfg):
         text = text[m.end():]
         if not re.search(r'[0-9A-Za-z가-힣ㄱ-ㅎ]', m.group(1)):
             emoji = m.group(1)
+    handed = [x.strip() for x in GIVE_RE.findall(text or '')]
+    text = GIVE_RE.sub('', text or '')
     gives = GACHA_RE.findall(text or '')
     text = GACHA_RE.sub('', text or '')
     memos = [x.strip() for x in MEMO.findall(text or '') if x.strip()]
@@ -583,6 +594,12 @@ def make_chat(store, cfg):
         patch['chat'].insert(0, {'id': new_id('a'), 'from': 'ai', 'text': '', 'card': card, 'at': at, 'model': model})
         if not pulled.get('miss'):
             patch['gacha_ai'] = {'id': pulled['id'], 'gift': give}
+    for h in handed[:1]:                        # 달라고 해서 컬렉션에서 꺼내 줌
+        it = by_id.get(h) if h in coll else next((by_id[k] for k in coll if by_id[k]['name'] in h or h in by_id[k]['name']), None)
+        if it:
+            card = dict({k: it.get(k, '') for k in ('id', 'type', 'r', 'e', 'name', 'desc')}, gift=True, by='ai', handed=True)
+            patch['chat'].append({'id': new_id('a'), 'from': 'ai', 'text': '', 'card': card, 'at': at, 'model': model})
+            patch['gacha_give'] = it['id']
     if emoji and C(cfg, 'react_on'):
         patch['react'] = {pending[-1]['id']: emoji}
     if memos and C(cfg, 'memo_on'):
@@ -809,6 +826,18 @@ def apply(store, patch):
         else:
             ai = g.setdefault('ai_inv', {})
             ai[ga['id']] = ai.get(ga['id'], 0) + 1
+    gv = patch.get('gacha_give')
+    if gv:                                                   # AI 컬렉션 → 내 도감
+        g = store.setdefault('gacha', {})
+        ai_inv = g.setdefault('ai_inv', {})
+        if ai_inv.get(gv, 0) > 0:
+            ai_inv[gv] -= 1
+            if not ai_inv[gv]:
+                del ai_inv[gv]
+            inv = g.setdefault('inv', {})
+            if inv.get(gv):
+                g['pt'] = (30 if g.get('pt') is None else g['pt']) + 3
+            inv[gv] = inv.get(gv, 0) + 1
     if patch.get('memo'):                                    # 비밀 메모 (최근 300개)
         store['memos'] = ((store.get('memos') or []) + [patch['memo']])[-300:]
     if patch.get('celebrated'):                              # 기념일 축하는 하루 한 번
