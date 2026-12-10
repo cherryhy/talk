@@ -11,7 +11,8 @@
   var DEF = {
     ai_name: 'AI', user_name: '나', timezone: 'Asia/Seoul', temperature: 0.95, max_bubbles: 4, one_sentence: false,
     max_chat_replies_per_day: 60, max_letter_replies: 5, memory_every: 40, memory_chars: 600, history: 30, history_days: 3,
-    nudge_on: true, nudge_hours: 4, nudge_per_day: 2, push_replies: false, react_on: true
+    nudge_on: true, nudge_hours: 4, nudge_per_day: 2, push_replies: false, react_on: true,
+    sticker_on: true, anniv_start: '', bday_user: '', bday_ai: ''
   };
   var PUSHF = 'data/push.json';
   var PROMPT_DEF = {
@@ -89,6 +90,27 @@
       return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + 'T' + p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds()) +
         (off >= 0 ? '+' : '-') + p2(Math.trunc(off / 60)) + ':' + p2(off % 60);
     }
+  }
+  function daysSince(ymd) {      // 사귄 날 = 1일
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || '').trim()); if (!m) return null;
+    var t = stamp().slice(0, 10).split('-');
+    return Math.round((Date.UTC(+t[0], +t[1] - 1, +t[2]) - Date.UTC(+m[1], +m[2] - 1, +m[3])) / 86400000) + 1;
+  }
+  function ddayText() { var n = daysSince(cfg.anniv_start); return n && n > 0 ? '♥ D+' + n : ''; }
+  function mmdd(v) { var m = /^\s*(\d{1,2})\s*[-./월]\s*(\d{1,2})\s*일?\s*$/.exec(String(v || '')); return m ? ('0' + m[1]).slice(-2) + '-' + ('0' + m[2]).slice(-2) : null; }
+  function nextSpecials() {     // 다가오는 기념일 몇 개
+    var out = [], today = stamp().slice(0, 10), y = +today.slice(0, 4);
+    var add = function (date, what) { if (date >= today) out.push([date, what]); };
+    var n = daysSince(cfg.anniv_start);
+    if (n && n > 0) {
+      var next = Math.ceil((n + (n % 100 === 0 ? 0 : 0)) / 100) * 100; if (next < n) next += 100;
+      var d = new Date(Date.parse(cfg.anniv_start + 'T00:00:00Z') + (next - 1) * 86400000).toISOString().slice(0, 10);
+      add(d, next + '일');
+      var md = cfg.anniv_start.slice(5); for (var k = 0; k < 2; k++) { var yy = y + k; if (yy > +cfg.anniv_start.slice(0, 4)) add(yy + '-' + md, (yy - +cfg.anniv_start.slice(0, 4)) + '주년'); }
+    }
+    [[cfg.bday_user, userName() + ' 생일'], [cfg.bday_ai, aiName() + ' 생일']].forEach(function (b) { if (mmdd(b[0])) { add(y + '-' + mmdd(b[0]), b[1]); add((y + 1) + '-' + mmdd(b[0]), b[1]); } });
+    out.sort(function (a, b) { return a[0] < b[0] ? -1 : 1; });
+    var seen = {}; return out.filter(function (x) { if (seen[x[1]]) return false; seen[x[1]] = 1; return true; }).slice(0, 4);
   }
   function letterDay() { return stamp(new Date(Date.now() - 5 * 3600 * 1000)).slice(0, 10); }   // 새벽 5시 전은 어제
   function dayLabel(day) {
@@ -171,7 +193,7 @@
     var r = await Promise.all([Core.readJSON(CONFIG, {}), Core.readJSON(CHAT, clone(CHAT_FALLBACK))]);
     cfg = r[0].data || {};
     setStore(r[1].data);
-    applyProfile();
+    applyProfile(); updateBusy();
   }
   function setStore(d) {
     d = d || clone(CHAT_FALLBACK);
@@ -187,6 +209,7 @@
   async function applyProfile() {
     $('#hName').textContent = aiName();
     document.title = aiName();
+    updateBusy();
     var p = cfg.ai_photo;
     avatarURL = '';
     if (p) { try { avatarURL = await Core.imageURL(p); } catch (e) { avatarURL = ''; } }
@@ -251,7 +274,7 @@
     else if (busyWith('letter')) s = '편지 쓰는 중…';
     else if (busyWith('reply')) s = '답글 쓰는 중…';
     else if (busyWith('memory')) s = '기억 정리 중…';
-    $('#hSub').textContent = s;
+    $('#hSub').textContent = s || ddayText();
   }
 
   // 저장 추적 (modifyJSON 이 끝나기 전엔 AI 를 부르지 않음)
@@ -270,7 +293,8 @@
     var first = !group(prev, m), last = !group(m, next);
     var inner = '', parts = [];
     var photo = !me && PHOTO_RE.exec((m.text || '').trim());
-    if (photo) parts.push('<div class="photo"><i>📷</i><span>' + esc(photo[1]) + '</span></div>');
+    if (m.sticker) parts.push('<img class="stk" src="stickers/' + esc(m.sticker) + '.svg" alt="이모티콘">');
+    else if (photo) parts.push('<div class="photo"><i>📷</i><span>' + esc(photo[1]) + '</span></div>');
     else {
       if (m.img) parts.push('<img class="pic ' + (m.land ? 'land' : 'port') + '" data-img="' + esc(m.img) + '" alt="사진">');
       if (shown) parts.push('<div class="bub' + (m.img ? '' : ' top') + '">' + linkify(esc(shown)) + (first && !m.img ? '<i class="deco"></i>' : '') + '</div>');
@@ -298,7 +322,7 @@
   }
   function unanswered() {    // AI 가 아직 답하지 않은 내 메시지 (OOC 만 있던 것은 빼고)
     var upto = store.answered_upto || '';
-    return store.chat.filter(function (r) { return r.from === 'me' && r.at > upto && (oocStrip(r.text) || r.img); });
+    return store.chat.filter(function (r) { return r.from === 'me' && r.at > upto && (oocStrip(r.text) || r.img || r.sticker); });
   }
   function renderChat(keepPos) {
     var atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
@@ -347,7 +371,7 @@
     }
   });
   list.addEventListener('dblclick', function (e) { var chip = e.target.closest('[data-ooc]'); if (chip) editMsg(chip.closest('[data-mid]').dataset.mid); });
-  longPress(list, '.msg[data-mid]:not(.typing) .bub, .msg[data-mid] .photo, .msg[data-mid] .pic, .msg[data-mid] .chip', function (el) {
+  longPress(list, '.msg[data-mid]:not(.typing) .bub, .msg[data-mid] .photo, .msg[data-mid] .pic, .msg[data-mid] .chip, .msg[data-mid] .stk', function (el) {
     openMsgMenu(el.closest('[data-mid]').dataset.mid);
   });
 
@@ -361,7 +385,7 @@
       { label: '삭제', danger: true, fn: function () { deleteMsg(id); } }
     ];
     if (m.from === 'ai') items.splice(1, 0, { label: '😊 반응 달기', fn: function () { reactPicker(id); } });
-    menu(m.text || '(사진)', items);
+    menu(m.sticker ? '(이모티콘)' : (m.text || '(사진)'), items);
   }
   var REACTS = ['❤️', '😂', '🥺', '😢', '😮', '👍', '🔥', '😡'];
   function reactPicker(id) {
@@ -455,6 +479,30 @@
       handleErr(e);
     } finally { sending = false; autosize(); }
   }
+  // ---------------------------------------------------------------- 이모티콘
+  var STK = [];
+  fetch('stickers/stickers.json', { cache: 'no-cache' }).then(function (r) { return r.ok ? r.json() : []; }).then(function (j) { STK = j || []; paintStk(); }).catch(function () {});
+  function paintStk() {
+    var p = $('#stkPanel'); if (!p) return;
+    $('#btnStk').classList.toggle('hide', !STK.length);
+    p.innerHTML = STK.map(function (x) { return '<button type="button" data-stk="' + esc(x.id) + '" aria-label="' + esc(x.label) + '"><img src="stickers/' + esc(x.id) + '.svg" alt=""></button>'; }).join('');
+  }
+  $('#btnStk').addEventListener('mousedown', function (e) { e.preventDefault(); });   // 키보드가 먼저 닫히며 화면이 밀려 탭이 빗나가지 않게
+  $('#btnStk').addEventListener('click', function () {
+    var p = $('#stkPanel'); p.classList.toggle('hide');
+    if (!p.classList.contains('hide')) { input.blur(); document.body.classList.remove('kb'); scrollBottom(); }
+  });
+  $('#stkPanel').addEventListener('click', function (e) { var b = e.target.closest('[data-stk]'); if (b) { $('#stkPanel').classList.add('hide'); sendSticker(b.dataset.stk); } });
+  async function sendSticker(sid) {
+    var m = { id: uid('m'), from: 'me', text: '', sticker: sid, at: stamp() };
+    store.chat.push(m); renderChat(false);
+    try {
+      await saveChat(function (d) { if (!d.chat.some(function (x) { return x.id === m.id; })) d.chat.push(m); }, '이모티콘');
+      renderChat();
+      clearTimeout(sendTimer); sendTimer = setTimeout(runChat, 4000);
+    } catch (e) { store.chat = store.chat.filter(function (x) { return x.id !== m.id; }); renderChat(); handleErr(e); }
+  }
+
   async function runChat() {
     clearTimeout(sendTimer);
     if (!unanswered().length) return;
@@ -477,7 +525,7 @@
     el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
   }
   function resultRow(m, q) {
-    var t = m.text ? (oocStrip(m.text) || 'OOC') : '(사진)';
+    var t = m.sticker ? '(이모티콘)' : m.text ? (oocStrip(m.text) || 'OOC') : '(사진)';
     var h = esc(t.length > 120 ? t.slice(0, 120) + '…' : t);
     if (q) h = h.replace(new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[&<>"']/g, function (c) { return esc(c); }), 'gi'), function (x) { return '<mark>' + x + '</mark>'; });
     return '<button class="sres" data-jump="' + esc(m.id) + '"><small>' + esc((m.from === 'me' ? userName() : aiName()) + ' · ' + shortDay(m.at) + ' ' + hm(m.at)) + '</small>' + h + '</button>';
@@ -596,7 +644,7 @@
   function setPath(o, p, v) { var ks = p.split('.'), last = ks.pop(); ks.forEach(function (k) { if (typeof o[k] !== 'object' || o[k] === null) o[k] = {}; o = o[k]; }); o[last] = v; }
   var FIELDS = ['ai_name', 'user_name', 'timezone', 'ai_photo', 'prompt.character', 'prompt.user', 'prompt.examples', 'prompt.rules', 'prompt.chat', 'prompt.letter', 'prompt.reply', 'prompt.photo',
     'models.main', 'models.light', 'think.chat', 'think.letter', 'temperature', 'max_bubbles', 'one_sentence', 'max_chat_replies_per_day', 'max_letter_replies',
-    'memory_every', 'memory_chars', 'history', 'history_days', 'nudge_on', 'nudge_hours', 'nudge_per_day', 'push_replies', 'react_on'];
+    'memory_every', 'memory_chars', 'history', 'history_days', 'nudge_on', 'nudge_hours', 'nudge_per_day', 'push_replies', 'react_on', 'sticker_on', 'anniv_start', 'bday_user', 'bday_ai'];
   function changed() { return FIELDS.filter(function (p) { return JSON.stringify(getPath(draft, p)) !== JSON.stringify(getPath(orig, p)); }); }
   function settingsDirty() { return !!(orig && draft && changed().length); }
   function markDirty() { $('#saveBar').classList.toggle('hide', !settingsDirty()); }
@@ -645,11 +693,17 @@
       '<div class="field"><div class="lab">생각 단계 · 편지</div>' + seg('think.letter', THINK) + '<div class="hint">높을수록 깊지만 느리고 무료 한도를 빨리 써요.</div></div>' +
       '<div class="field"><div class="lab">창의성 (temperature)</div><div class="rng"><input type="range" min="0" max="2" step="0.05" data-p="temperature" value="' + esc(draft.temperature) + '"><b id="tVal">' + esc(draft.temperature) + '</b></div></div>' +
       '<div class="field"><div class="lab">말풍선 최대 개수</div><div class="rng"><input type="range" min="1" max="8" step="1" data-p="max_bubbles" value="' + esc(draft.max_bubbles) + '"><b id="bVal">' + esc(draft.max_bubbles) + '</b></div></div>' +
+      '<label class="toggle"><span>캐릭터가 가끔 이모티콘 보내기</span><input type="checkbox" class="sw" data-p="sticker_on"' + (draft.sticker_on ? ' checked' : '') + '></label>' +
       '<label class="toggle"><span>캐릭터가 가끔 내 메시지에 이모지 반응</span><input type="checkbox" class="sw" data-p="react_on"' + (draft.react_on ? ' checked' : '') + '></label>' +
       '<label class="toggle"><span>말풍선 하나에 한 문장씩 끊기</span><input type="checkbox" class="sw" data-p="one_sentence"' + (draft.one_sentence ? ' checked' : '') + '></label>' +
       '<div class="two">' + txt('max_chat_replies_per_day', '하루 답장 한도', '', 'number') + txt('max_letter_replies', '편지 답글 한도', '', 'number') + '</div>' +
       '<div class="two">' + txt('memory_every', '기억 정리 주기', '메시지 N개마다', 'number') + txt('memory_chars', '기억 길이', '글자 수', 'number') + '</div>' +
       '<div class="two">' + txt('history', '읽을 대화 · 개수', '최근 N개', 'number') + txt('history_days', '읽을 대화 · 날짜', '최근 N일', 'number') + '</div></div>';
+    var sp = nextSpecials();
+    h += '<div class="sec"><h3>기념일</h3><p class="desc">사귄 날을 넣으면 위에 D+day가 보이고, 100일 단위·주년·생일엔 ' + esc(aiName()) + iga(aiName()) + ' 자정 무렵 먼저 축하해 줘요.</p>' +
+      txt('anniv_start', '사귄 날', '그날이 1일이에요', 'date') +
+      '<div class="two">' + txt('bday_user', '내 생일', '예: 10-12') + txt('bday_ai', esc(aiName()) + ' 생일', '예: 02-04') + '</div>' +
+      (sp.length ? '<div class="note">다가오는 날<br>' + sp.map(function (x) { var n = daysSince(cfg.anniv_start); return '· ' + esc(x[1]) + ' — ' + (+x[0].slice(5, 7)) + '월 ' + (+x[0].slice(8, 10)) + '일'; }).join('<br>') + '</div>' : '') + '</div>';
     h += '<div class="sec" id="secPush"><h3>선톡 · 알림</h3><p class="desc">한동안 조용하면 ' + esc(aiName()) + iga(aiName()) + ' 먼저 연락해요. 매시간 한 번 확인해서 조금 늦게 올 수 있어요.</p>' +
       '<label class="toggle"><span>선톡 받기</span><input type="checkbox" class="sw" data-p="nudge_on"' + (draft.nudge_on ? ' checked' : '') + '></label>' +
       '<div class="two">' + txt('nudge_hours', '조용하면 (시간)', '이만큼 대화가 없으면', 'number') + txt('nudge_per_day', '하루 최대', '선톡 횟수', 'number') + '</div>' +
@@ -834,7 +888,9 @@
   function grow(t) { t.style.height = 'auto'; t.style.height = (t.scrollHeight + 2) + 'px'; }
   $('#btnRevert').onclick = function () { renderSettings(); toast('되돌렸어요'); };
   $('#btnSave').onclick = async function () {
+    ['bday_user', 'bday_ai'].forEach(function (k) { if (draft[k] && mmdd(draft[k])) draft[k] = mmdd(draft[k]); });
     var ch = changed(); if (!ch.length) return;
+    if ((draft.bday_user && !mmdd(draft.bday_user)) || (draft.bday_ai && !mmdd(draft.bday_ai))) return toast('생일은 10-12 처럼 월-일로 넣어 주세요');
     if (ch.indexOf('timezone') >= 0) {
       draft.timezone = String(draft.timezone || '').trim() || 'Asia/Seoul';
       try { new Intl.DateTimeFormat('ko-KR', { timeZone: draft.timezone }); } catch (e) { return toast('시간대 이름이 틀렸어요. 예: Asia/Seoul'); }

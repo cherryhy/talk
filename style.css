@@ -267,3 +267,13 @@ details summary { cursor: pointer; font-size: .88em; font-weight: 600; }
 .emoji-row { display: flex; justify-content: space-between; gap: 4px; padding: 10px 4px 6px; }
 .menu .emoji-row button { width: auto; flex: 1; text-align: center; font-size: 26px; padding: 8px 0; border-radius: 12px; }
 .menu .emoji-row button.on { background: var(--field); }
+
+/* ==== 이모티콘 ==== */
+.stk { width: 120px; height: 120px; display: block; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.stk-btn { font-size: 1.45em; }
+.stk-panel { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 0 4px 8px; padding: 8px; border-radius: 20px;
+  background: var(--bar-pill, rgba(255,255,255,.95)); border: 1.5px solid var(--bub-ai-line, var(--line)); box-shadow: 0 4px 16px rgba(0,0,0,.08); }
+.stk-panel button { border: 0; background: none; padding: 4px; border-radius: 14px; aspect-ratio: 1; }
+.stk-panel button:active { background: rgba(0,0,0,.06); }
+.stk-panel img { width: 100%; height: 100%; display: block; }
+.field input[type=date] { width: 100%; border: 1px solid var(--line); background: var(--field); border-radius: 10px; padding: 10px 12px; outline: 0; font-size: 16px; min-height: 44px; -webkit-appearance: none; appearance: none; }

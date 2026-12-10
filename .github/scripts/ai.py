@@ -105,6 +105,36 @@ def letter_day(t=None):
     return ((t or now()) - timedelta(hours=5)).strftime('%Y-%m-%d')
 
 
+def dday(cfg, day):
+    """사귄 지 며칠째인지 (사귄 날 = 1일). 사귄 날을 안 넣었으면 None"""
+    try:
+        start = datetime.strptime(str(C(cfg, 'anniv_start')).strip(), '%Y-%m-%d')
+        return (datetime.strptime(day, '%Y-%m-%d') - start).days + 1
+    except ValueError:
+        return None
+
+
+def special_days(cfg, day):
+    """오늘이 특별한 날이면 그 이유들 (100일 단위 · 주년 · 생일)"""
+    out, n, md = [], dday(cfg, day), day[5:]
+    if n and n > 1 and n % 100 == 0:
+        out.append(f'사귄 지 {n}일째 되는 날')
+    start = str(C(cfg, 'anniv_start')).strip()
+    if n and n > 1 and start[5:] == md:
+        out.append(f'사귄 지 {int(day[:4]) - int(start[:4])}주년')
+    if str(C(cfg, 'bday_user')).strip() == md:
+        out.append(fix_josa(f"{C(cfg, 'user_name')}의 생일"))
+    if str(C(cfg, 'bday_ai')).strip() == md:
+        out.append(fix_josa(f"{C(cfg, 'ai_name')}의 생일 (네 생일)"))
+    return out
+
+
+def today_note(cfg, day):
+    n, sp = dday(cfg, day), special_days(cfg, day)
+    bits = ([f'사귄 지 {n}일째'] if n and n > 0 else []) + ([f"오늘은 {', '.join(sp)}!"] if sp else [])
+    return (' (' + ' · '.join(bits) + ')') if bits else ''
+
+
 def date_label(day):
     d = datetime.strptime(day, '%Y-%m-%d')
     return f'{d.year}년 {d.month}월 {d.day}일 {WEEK[d.weekday()]}요일'
@@ -135,6 +165,10 @@ DEFAULTS = {
     'nudge_per_day': 2,        # 하루 최대 선톡 수
     'push_replies': False,     # 답장·편지·답글도 폰 알림
     'react_on': True,          # AI가 가끔 내 메시지에 이모지 반응
+    'sticker_on': True,        # AI가 가끔 이모티콘 보내기
+    'anniv_start': '',         # 사귄 날 YYYY-MM-DD (그날이 1일)
+    'bday_user': '',           # 내 생일 MM-DD
+    'bday_ai': '',             # AI 생일 MM-DD
 }
 
 
@@ -300,7 +334,7 @@ def load_store():
     view = []                       # AI 에게 보여 줄 땐 OOC 를 뺀 대화 (지시만 있던 메시지는 없는 걸로)
     for r in s['chat']:
         t = re.sub(r'[ \t]{2,}', ' ', OOC_RE.sub(' ', str(r.get('text') or ''))).strip()
-        if r.get('from') == 'me' and not t and not r.get('img'):
+        if r.get('from') == 'me' and not t and not r.get('img') and not r.get('sticker'):
             continue
         view.append(dict(r, text=t))
     s['view'] = view
@@ -323,6 +357,8 @@ def history(store, cfg, n=None, days=None):
         t = f"[{r['at'][5:16].replace('T', ' ')}] {who(cfg, r)}: "
         if r.get('img'):
             return t + f"(사진을 보냄{' — 아래 첨부' if r.get('_new') else ''}) {r.get('text') or ''}".rstrip()
+        if r.get('sticker'):
+            return t + f"(이모티콘: {STICKERS.get(r['sticker'], r['sticker'])}) {r.get('text') or ''}".rstrip()
         return t + r['text']
 
     def react(r):                   # 이모지 반응도 대화의 일부로 보이게
@@ -340,6 +376,43 @@ def memory(store):
 
 # ---------------------------------------------------------------- 답을 말풍선으로
 PHOTO = re.compile(r'\(\s*사진\s*[:：]\s*([^()]+?)\s*\)')
+STK_RE = re.compile(r'\[\s*이모티콘\s*[:：]\s*([^\]\s]+)\s*\]')
+try:
+    with open('stickers/stickers.json', encoding='utf-8') as _f:
+        STICKERS = {x['id']: x['label'] for x in json.load(_f)}
+except (OSError, ValueError, KeyError, TypeError):
+    STICKERS = {}
+
+
+def sticker_rule(cfg):
+    if not STICKERS or not C(cfg, 'sticker_on'):
+        return ''
+    return ('\n- 가끔(대화 대여섯 번에 한 번쯤) 말풍선 하나 대신 이모티콘을 보낼 수 있어. 그때는 한 줄을 통째로 `[이모티콘:아이디]`로 써. '
+            '쓸 수 있는 이모티콘: ' + ' / '.join(f'{k} = {v}' for k, v in STICKERS.items()))
+
+
+def to_rows(texts, at, model, **extra):
+    """말풍선 글 → 대화 줄. [이모티콘:id] 는 이모티콘 줄로 (모르는 id 는 버림)"""
+    rows = []
+    for b in texts:
+        m = STK_RE.fullmatch(b.strip())
+        if m:
+            if m.group(1) in STICKERS:
+                rows.append(dict({'id': new_id('a'), 'from': 'ai', 'text': '', 'sticker': m.group(1), 'at': at, 'model': model}, **extra))
+            continue
+        b = re.sub(r'[ \t]{2,}', ' ', STK_RE.sub('', b)).strip()
+        if b:
+            rows.append(dict({'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model}, **extra))
+    return rows or [dict({'id': new_id('a'), 'from': 'ai', 'text': '…', 'at': at, 'model': model}, **extra)]
+
+
+def preview(rows):
+    for r in rows:
+        if r.get('sticker'):
+            continue
+        if r.get('text') and not PHOTO.fullmatch(r['text']):
+            return r['text']
+    return '이모티콘을 보냈어요' if any(r.get('sticker') for r in rows) else '사진을 보냈어요'
 REACT = re.compile(r'\s*`?\s*반응\s*[:：]\s*(\S{1,8}?)\s*`?\s*(?:\n|$)')
 PHOTO_RULE = ('- 아주 가끔(대화 여러 번에 한 번 정도), 상황에 어울릴 때만 사진을 보낼 수 있어. '
               '그때는 말풍선 하나를 통째로 (사진: 무엇을 찍은 사진인지 짧은 설명) 형식으로 써. 괄호는 사진에만 써.')
@@ -372,11 +445,12 @@ def bubbles(cfg, text):
     if C(cfg, 'one_sentence'):      # 말풍선 하나에 한 문장
         out = []
         for p in parts:
-            out += [p] if PHOTO.fullmatch(p) else [x.strip() for x in SENT_END.split(p) if x.strip()]
+            out += [p] if (PHOTO.fullmatch(p) or STK_RE.fullmatch(p)) else [x.strip() for x in SENT_END.split(p) if x.strip()]
         parts = out
     while len(parts) > limit:       # 넘치면 뒤에서부터 옆 말풍선과 합침 (말이 잘리지 않게, 사진은 따로)
+        solo = lambda x: PHOTO.fullmatch(x) or STK_RE.fullmatch(x)
         i = next((i for i in range(len(parts) - 1, 0, -1)
-                  if not PHOTO.fullmatch(parts[i]) and not PHOTO.fullmatch(parts[i - 1])), None)
+                  if not solo(parts[i]) and not solo(parts[i - 1])), None)
         if i is None:
             parts = parts[:limit]
             break
@@ -412,13 +486,14 @@ def make_chat(store, cfg):
         return None
     imgs = new_photos(store, {r['id'] for r in pending})
     u = C(cfg, 'user_name')
-    prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}. {u}이(가) 메시지를 보냈어. 이어서 답장해.\n\n") +
+    prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}{today_note(cfg, day)}. {u}이(가) 메시지를 보냈어. 이어서 답장해.\n\n") +
               f"# 기억 (지금까지 알게 된 것)\n{memory(store)}\n\n"
               f"# 최근 편지\n{clip((store['letters'].get(max(store['letters'] or [''])) or {}).get('body'), 400) or '(없음)'}\n\n"
               f"# 대화 (마지막이 방금 온 메시지)\n{history(store, cfg)}\n\n"
               f"# 쓰는 법\n{names(cfg, P(cfg, 'chat', '짧은 말풍선 1~3개. 메신저처럼 자연스럽게.'))}\n"
               f"- 말풍선마다 줄을 바꿔. 메시지 본문만, 최대 {C(cfg, 'max_bubbles')}줄.\n"
               f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}")
+    prompt += sticker_rule(cfg)
     if C(cfg, 'react_on'):
         prompt += fix_josa(f"\n- {u}의 마지막 메시지에 마음이 움직였을 때만(대화 서너 번에 한 번쯤) 맨 첫 줄에 `반응: 😢`처럼 이모지 하나를 써. "
                            "메신저에서 말풍선에 이모지 반응을 다는 거야. 안 달 거면 그 줄은 아예 쓰지 마.")
@@ -433,7 +508,7 @@ def make_chat(store, cfg):
         text = text[m.end():]
         if not re.search(r'[0-9A-Za-z가-힣ㄱ-ㅎ]', m.group(1)):
             emoji = m.group(1)
-    patch = {'chat': [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model} for b in bubbles(cfg, text)],
+    patch = {'chat': to_rows(bubbles(cfg, text), at, model),
              'answered_upto': max(r['at'] for r in pending)}
     if emoji and C(cfg, 'react_on'):
         patch['react'] = {pending[-1]['id']: emoji}
@@ -450,7 +525,7 @@ def make_letter(store, cfg, day, force):
         return None
     u = C(cfg, 'user_name')
     prev = sorted(k for k in store['letters'] if k < day)[-1:]
-    prompt = (f"오늘은 {date_label(day)}. 하루를 마무리하며 {u}에게 오늘의 편지를 써 줘.\n\n"
+    prompt = (f"오늘은 {date_label(day)}{today_note(cfg, day)}. 하루를 마무리하며 {u}에게 오늘의 편지를 써 줘.\n\n"
               f"# 기억\n{memory(store)}\n\n"
               f"# 지난 편지 (같은 말 되풀이하지 않기)\n{''.join(clip(store['letters'][k]['body'], 500) for k in prev) or '(없음)'}\n\n"
               f"# 오늘 주고받은 메시지\n{history(store, cfg, n=40, days=1) or '(없음)'}\n\n"
@@ -514,7 +589,33 @@ def make_memory(store, cfg, extra_chat=(), letter=None, force=False):
 
 
 # ---------------------------------------------------------------- 선톡 (한동안 조용하면 AI가 먼저)
+def make_celebration(store, cfg):
+    """100일 단위 · 주년 · 생일이면 그날 처음 깨어났을 때(자정 무렵) 먼저 축하"""
+    t = now(); day = t.strftime('%Y-%m-%d')
+    sp = special_days(cfg, day)
+    if not sp or (store.get('celebrated') or {}).get(day):
+        return None
+    u = C(cfg, 'user_name')
+    prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}. 오늘은 {', '.join(sp)}이야. 날짜가 바뀌자마자 {u}에게 네가 먼저 축하 메시지를 보내.\n") +
+              "- 너답게, 진심을 담아. 둘만 아는 이야기나 기억을 하나 꺼내도 좋아.\n\n"
+              f"# 기억\n{memory(store)}\n\n# 최근 대화\n{history(store, cfg, n=15, days=3)}\n\n"
+              f"# 쓰는 법\n{names(cfg, P(cfg, 'chat', '짧은 말풍선 1~3개. 메신저처럼 자연스럽게.'))}\n"
+              f"- 말풍선마다 줄을 바꿔. 메시지 본문만, 최대 {C(cfg, 'max_bubbles')}줄." + sticker_rule(cfg))
+    try:
+        text, model = gemini(models(cfg, 'light'), system_prompt(cfg), prompt,
+                             temperature=float(C(cfg, 'temperature')), think_level=think(cfg, 'chat'))
+    except SystemExit as e:
+        print('[축하 건너뜀]', str(e).split('\n')[0])
+        return None
+    rows = to_rows(bubbles(cfg, text), stamp(), model, nudge=True, celebrate=True)
+    print('기념일 축하:', ', '.join(sp))
+    return {'chat': rows, 'celebrated': day, 'push': {'title': C(cfg, 'ai_name'), 'body': clip(preview(rows), 90), 'tag': 'celebrate'}}
+
+
 def make_nudge(store, cfg):
+    cel = make_celebration(store, cfg)
+    if cel:
+        return cel
     if not C(cfg, 'nudge_on'):
         print('선톡이 꺼져 있어요.')
         return None
@@ -542,7 +643,7 @@ def make_nudge(store, cfg):
         return None
     u = C(cfg, 'user_name')
     mine_last = store['chat'][-1]['from'] == 'ai'
-    prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}. {u}와(과) 마지막으로 메시지를 주고받은 지 {int(quiet_h)}시간쯤 지났고, "
+    prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}{today_note(cfg, day)}. {u}와(과) 마지막으로 메시지를 주고받은 지 {int(quiet_h)}시간쯤 지났고, "
                        f"{u}은(는) 아직 아무 말이 없어. 네가 먼저 메신저로 연락해.\n") +
               ("- 마지막 메시지가 네 쪽이었어. 답이 없었던 걸 너답게 자연스럽게 의식해도 좋아.\n" if mine_last else '') +
               "- 지금 시각, 기억, 최근 대화를 보고 자연스러운 이유로 연락해 (안부, 하던 얘기 이어 가기, 보고 싶다는 말, 지금 뭐 하는지 등).\n\n"
@@ -550,7 +651,7 @@ def make_nudge(store, cfg):
               f"# 최근 대화\n{history(store, cfg, n=20, days=2)}\n\n"
               f"# 쓰는 법\n{names(cfg, P(cfg, 'chat', '짧은 말풍선 1~3개. 메신저처럼 자연스럽게.'))}\n"
               f"- 말풍선마다 줄을 바꿔. 메시지 본문만, 최대 {min(3, int(C(cfg, 'max_bubbles')))}줄.\n"
-              f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}")
+              f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}" + sticker_rule(cfg))
     try:
         text, model = gemini(models(cfg, 'light'), system_prompt(cfg), prompt,
                              temperature=float(C(cfg, 'temperature')), think_level=think(cfg, 'chat'))
@@ -558,9 +659,8 @@ def make_nudge(store, cfg):
         print('[선톡 건너뜀]', str(e).split('\n')[0])
         return None
     at = stamp()
-    rows = [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model, 'nudge': True} for b in bubbles(cfg, text)][:3]
-    first = next((r['text'] for r in rows if not PHOTO.fullmatch(r['text'])), '사진을 보냈어요')
-    return {'chat': rows, 'push': {'title': C(cfg, 'ai_name'), 'body': clip(first, 90), 'tag': 'nudge'}}
+    rows = to_rows(bubbles(cfg, text), at, model, nudge=True)[:3]
+    return {'chat': rows, 'push': {'title': C(cfg, 'ai_name'), 'body': clip(preview(rows), 90), 'tag': 'nudge'}}
 
 
 # ---------------------------------------------------------------- 폰 알림 (웹 푸시)
@@ -623,6 +723,10 @@ def apply(store, patch):
     for r in patch.get('chat') or []:
         if r['id'] not in ids:
             store['chat'].append(r)
+    if patch.get('celebrated'):                              # 기념일 축하는 하루 한 번
+        cel = store.setdefault('celebrated', {})
+        cel[patch['celebrated']] = True
+        store['celebrated'] = dict(sorted(cel.items())[-30:])
     for rid, e in (patch.get('react') or {}).items():      # AI가 단 이모지 반응
         for r in store['chat']:
             if r.get('id') == rid:
@@ -698,8 +802,7 @@ def main():
         patch = {'memory': mem} if mem else None
     if patch and C(cfg, 'push_replies') and not patch.get('push'):     # 답장·편지·답글 알림 (설정에서 켰을 때)
         if patch.get('chat'):
-            first = next((r['text'] for r in patch['chat'] if not PHOTO.fullmatch(r['text'])), '사진을 보냈어요')
-            patch['push'] = {'title': C(cfg, 'ai_name'), 'body': clip(first, 90), 'tag': 'chat'}
+            patch['push'] = {'title': C(cfg, 'ai_name'), 'body': clip(preview(patch['chat']), 90), 'tag': 'chat'}
         elif patch.get('letter'):
             patch['push'] = {'title': C(cfg, 'ai_name'), 'body': '편지가 도착했어요 ✉️', 'tag': 'letter'}
         elif patch.get('reply'):
