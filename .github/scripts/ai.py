@@ -166,6 +166,7 @@ DEFAULTS = {
     'push_replies': False,     # 답장·편지·답글도 폰 알림
     'react_on': True,          # AI가 가끔 내 메시지에 이모지 반응
     'sticker_on': True,        # AI가 가끔 이모티콘 보내기
+    'memo_on': True,           # AI가 가끔 비밀 메모(속마음) 남기기
     'anniv_start': '',         # 사귄 날 YYYY-MM-DD (그날이 1일)
     'bday_user': '',           # 내 생일 MM-DD
     'bday_ai': '',             # AI 생일 MM-DD
@@ -414,6 +415,8 @@ def preview(rows):
             return r['text']
     return '이모티콘을 보냈어요' if any(r.get('sticker') for r in rows) else '사진을 보냈어요'
 REACT = re.compile(r'\s*`?\s*반응\s*[:：]\s*(\S{1,8}?)\s*`?\s*(?:\n|$)')
+MEMO = re.compile(r'^[ \t]*`?[ \t]*(?:비밀[ \t]*)?메모[ \t]*[:：][ \t]*(.+?)[ \t]*`?[ \t]*$', re.M)
+REACT_CHOICES = '❤️ 🥰 😂 🥺 😢 😮 😳 😤 🤭 👍 🔥 🫶 😴 🙄'
 PHOTO_RULE = ('- 아주 가끔(대화 여러 번에 한 번 정도), 상황에 어울릴 때만 사진을 보낼 수 있어. '
               '그때는 말풍선 하나를 통째로 (사진: 무엇을 찍은 사진인지 짧은 설명) 형식으로 써. 괄호는 사진에만 써.')
 SENT_END = re.compile(r'(?<=[.!?…~])\s+(?=\S)')
@@ -495,8 +498,15 @@ def make_chat(store, cfg):
               f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}")
     prompt += sticker_rule(cfg)
     if C(cfg, 'react_on'):
-        prompt += fix_josa(f"\n- {u}의 마지막 메시지에 마음이 움직였을 때만(대화 서너 번에 한 번쯤) 맨 첫 줄에 `반응: 😢`처럼 이모지 하나를 써. "
-                           "메신저에서 말풍선에 이모지 반응을 다는 거야. 안 달 거면 그 줄은 아예 쓰지 마.")
+        recent = [r.get('react_ai') for r in store['chat'] if r.get('react_ai')][-4:]
+        prompt += fix_josa(f"\n- {u}의 마지막 메시지에 마음이 움직였을 때만(대화 서너 번에 한 번쯤) 맨 첫 줄에 `반응: (이모지 하나)`를 써. "
+                           "메신저에서 말풍선에 이모지 반응을 다는 거야. 그 메시지 내용과 네 감정에 딱 맞는 걸 골라 "
+                           f"(예: {REACT_CHOICES}). 안 달 거면 그 줄은 아예 쓰지 마.")
+        if recent:
+            prompt += f"\n- 최근에 단 반응: {' '.join(recent)} — 같은 이모지만 반복하지 말고 상황에 맞게 바꿔."
+    if C(cfg, 'memo_on'):
+        prompt += fix_josa(f"\n- 가끔(대화 대여섯 번에 한 번쯤) {u}에게는 말하지 않은 속마음이 생기면, 맨 마지막 줄에 `메모: (속마음 한두 문장)`을 써. "
+                           f"{u}은(는) 이 메모를 볼 수 없다고 생각하고 솔직하게, 네 말투로. 쓸 게 없으면 그 줄은 쓰지 마.")
     if imgs:
         prompt += fix_josa(f'\n- {u}이(가) 사진을 보냈어 (첨부). 사진을 직접 보고 그 내용에 맞게 반응해.')
     text, model = gemini(models(cfg, 'light'), system_prompt(cfg), prompt, temperature=float(C(cfg, 'temperature')),
@@ -508,10 +518,14 @@ def make_chat(store, cfg):
         text = text[m.end():]
         if not re.search(r'[0-9A-Za-z가-힣ㄱ-ㅎ]', m.group(1)):
             emoji = m.group(1)
+    memos = [x.strip() for x in MEMO.findall(text or '') if x.strip()]
+    text = MEMO.sub('', text or '').strip()
     patch = {'chat': to_rows(bubbles(cfg, text), at, model),
              'answered_upto': max(r['at'] for r in pending)}
     if emoji and C(cfg, 'react_on'):
         patch['react'] = {pending[-1]['id']: emoji}
+    if memos and C(cfg, 'memo_on'):
+        patch['memo'] = {'id': new_id('n'), 'at': at, 'text': ' '.join(memos)[:400]}
     mem = make_memory(store, cfg, extra_chat=patch['chat'])
     if mem:
         patch['memory'] = mem
@@ -723,6 +737,8 @@ def apply(store, patch):
     for r in patch.get('chat') or []:
         if r['id'] not in ids:
             store['chat'].append(r)
+    if patch.get('memo'):                                    # 비밀 메모 (최근 300개)
+        store['memos'] = ((store.get('memos') or []) + [patch['memo']])[-300:]
     if patch.get('celebrated'):                              # 기념일 축하는 하루 한 번
         cel = store.setdefault('celebrated', {})
         cel[patch['celebrated']] = True

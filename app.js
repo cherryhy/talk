@@ -12,7 +12,7 @@
     ai_name: 'AI', user_name: '나', timezone: 'Asia/Seoul', temperature: 0.95, max_bubbles: 4, one_sentence: false,
     max_chat_replies_per_day: 60, max_letter_replies: 5, memory_every: 40, memory_chars: 600, history: 30, history_days: 3,
     nudge_on: true, nudge_hours: 4, nudge_per_day: 2, push_replies: false, react_on: true,
-    sticker_on: true, anniv_start: '', bday_user: '', bday_ai: ''
+    sticker_on: true, anniv_start: '', bday_user: '', bday_ai: '', memo_on: true
   };
   var PUSHF = 'data/push.json';
   var PROMPT_DEF = {
@@ -548,7 +548,7 @@
   };
 
   // ---------------------------------------------------------------- 편지
-  var openLetter = null;
+  var openLetter = null, lView = 'letters';
   $('#lBack').onclick = function () { openLetter = null; renderLetters(); };
   $('#lMore').onclick = function () { if (openLetter) letterMenu(openLetter); };
   function letterDates() { return Object.keys(store.letters || {}).sort().reverse(); }
@@ -558,9 +558,19 @@
     $('#lMore').classList.toggle('hide', !openLetter);
     if (openLetter && store.letters[openLetter]) return renderLetter(openLetter);
     openLetter = null;
-    $('#lTitle').textContent = '편지';
+    $('#lTitle').textContent = lView === 'memo' ? '비밀 메모' : '편지';
+    var memos = (store.memos || []).slice().reverse();
+    var h = '<div class="seg lseg"><button type="button" data-lv="letters" class="' + (lView === 'letters' ? 'on' : '') + '">✉️ 편지</button>' +
+      '<button type="button" data-lv="memo" class="' + (lView === 'memo' ? 'on' : '') + '">🔒 비밀 메모' + (memos.length ? ' ' + memos.length : '') + '</button></div>';
+    if (lView === 'memo') {
+      h += '<p class="memo-hint">' + esc(aiName()) + iga(aiName()) + ' 몰래 적어 둔 속마음이에요. 대화하다 보면 가끔 하나씩 생겨요. 🤫</p>';
+      h += memos.length ? memos.map(function (x) {
+        return '<div class="memo"><small>' + esc(shortDay(x.at) + ' ' + hm(x.at)) + '</small>' + linkify(esc(x.text)) + '</div>';
+      }).join('') : '<p class="empty" style="margin-top:20%">아직 비밀 메모가 없어요<br>계속 이야기하다 보면 몰래 하나씩 남겨요</p>';
+      $('#lBody').innerHTML = h;
+      return;
+    }
     var today = letterDay(), has = !!store.letters[today], writing = busyWith('letter');
-    var h = '';
     if (!has) h += '<button class="btn" id="lGet" ' + (writing ? 'disabled' : '') + '>' + (writing ? '편지 쓰는 중… (1~2분)' : '오늘 편지 받기') + '</button>';
     var ds = letterDates();
     h += '<div style="margin-top:14px">' + (ds.length ? ds.map(function (d) {
@@ -578,6 +588,8 @@
     else if (r !== 'success') toast('편지를 못 받았어요. GitHub → Actions → ai 기록을 확인해 주세요', 4500);
   }
   $('#lBody').addEventListener('click', function (e) {
+    var lv = e.target.closest('[data-lv]');
+    if (lv) { lView = lv.dataset.lv; renderLetters(); $('#lBody').scrollTop = 0; return; }
     var c = e.target.closest('.lcard'); if (!c) return;
     openLetter = c.dataset.day; renderLetters(); $('#lBody').scrollTop = 0;
   });
@@ -644,7 +656,7 @@
   function setPath(o, p, v) { var ks = p.split('.'), last = ks.pop(); ks.forEach(function (k) { if (typeof o[k] !== 'object' || o[k] === null) o[k] = {}; o = o[k]; }); o[last] = v; }
   var FIELDS = ['ai_name', 'user_name', 'timezone', 'ai_photo', 'prompt.character', 'prompt.user', 'prompt.examples', 'prompt.rules', 'prompt.chat', 'prompt.letter', 'prompt.reply', 'prompt.photo',
     'models.main', 'models.light', 'think.chat', 'think.letter', 'temperature', 'max_bubbles', 'one_sentence', 'max_chat_replies_per_day', 'max_letter_replies',
-    'memory_every', 'memory_chars', 'history', 'history_days', 'nudge_on', 'nudge_hours', 'nudge_per_day', 'push_replies', 'react_on', 'sticker_on', 'anniv_start', 'bday_user', 'bday_ai'];
+    'memory_every', 'memory_chars', 'history', 'history_days', 'nudge_on', 'nudge_hours', 'nudge_per_day', 'push_replies', 'react_on', 'sticker_on', 'anniv_start', 'bday_user', 'bday_ai', 'memo_on'];
   function changed() { return FIELDS.filter(function (p) { return JSON.stringify(getPath(draft, p)) !== JSON.stringify(getPath(orig, p)); }); }
   function settingsDirty() { return !!(orig && draft && changed().length); }
   function markDirty() { $('#saveBar').classList.toggle('hide', !settingsDirty()); }
@@ -693,6 +705,7 @@
       '<div class="field"><div class="lab">생각 단계 · 편지</div>' + seg('think.letter', THINK) + '<div class="hint">높을수록 깊지만 느리고 무료 한도를 빨리 써요.</div></div>' +
       '<div class="field"><div class="lab">창의성 (temperature)</div><div class="rng"><input type="range" min="0" max="2" step="0.05" data-p="temperature" value="' + esc(draft.temperature) + '"><b id="tVal">' + esc(draft.temperature) + '</b></div></div>' +
       '<div class="field"><div class="lab">말풍선 최대 개수</div><div class="rng"><input type="range" min="1" max="8" step="1" data-p="max_bubbles" value="' + esc(draft.max_bubbles) + '"><b id="bVal">' + esc(draft.max_bubbles) + '</b></div></div>' +
+      '<label class="toggle"><span>캐릭터가 가끔 비밀 메모 남기기</span><input type="checkbox" class="sw" data-p="memo_on"' + (draft.memo_on ? ' checked' : '') + '></label>' +
       '<label class="toggle"><span>캐릭터가 가끔 이모티콘 보내기</span><input type="checkbox" class="sw" data-p="sticker_on"' + (draft.sticker_on ? ' checked' : '') + '></label>' +
       '<label class="toggle"><span>캐릭터가 가끔 내 메시지에 이모지 반응</span><input type="checkbox" class="sw" data-p="react_on"' + (draft.react_on ? ' checked' : '') + '></label>' +
       '<label class="toggle"><span>말풍선 하나에 한 문장씩 끊기</span><input type="checkbox" class="sw" data-p="one_sentence"' + (draft.one_sentence ? ' checked' : '') + '></label>' +
