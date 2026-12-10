@@ -287,3 +287,8 @@ details summary { cursor: pointer; font-size: .88em; font-weight: 600; }
 .memo::before { content: ""; position: absolute; top: -6px; left: 50%; width: 46px; height: 14px; margin-left: -23px; background: rgba(255, 255, 255, .6); border: 1px solid rgba(0, 0, 0, .05); transform: rotate(-3deg); }
 .memo small { display: block; font-size: .72em; opacity: .6; margin-bottom: 4px; }
 @media (prefers-color-scheme: dark) { .memo { background: #3a3424; color: #f2e6c4; } .memo:nth-child(even) { background: #3d2730; color: #f6d9e3; } }
+
+/* 긴 말풍선 폭: 카톡처럼 화면의 약 70%까지 (시간/반응 칸은 따로) */
+.col { max-width: calc(100% - 50px); }
+.line > .bub, .line > .stack { min-width: 0; max-width: min(70vw, 336px); }
+.line > .meta { flex-shrink: 0; }
