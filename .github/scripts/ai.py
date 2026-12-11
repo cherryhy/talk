@@ -457,7 +457,8 @@ def preview(rows):
             return r['text']
     return '이모티콘을 보냈어요' if any(r.get('sticker') for r in rows) else '사진을 보냈어요'
 REACT = re.compile(r'\s*`?\s*반응\s*[:：]\s*(\S{1,8}?)\s*`?\s*(?:\n|$)')
-MEMO = re.compile(r'^[ \t]*`?[ \t]*(?:비밀[ \t]*)?메모[ \t]*[:：][ \t]*(.+?)[ \t]*`?[ \t]*$', re.M)
+MEMO = re.compile(r'^[ \t]*[`*_\[(]*[ \t]*(?:비밀[ \t]*)?메모[ \t]*[`*_\])]*[ \t]*[:：][ \t]*[`*_]*[ \t]*(.+?)[ \t]*[`*_\])]*[ \t]*$', re.M)
+MEMO_EVERY = 5                  # 답장 몇 번에 한 번쯤 비밀 메모를 쓰게 할지
 REACT_CHOICES = '❤️ 🥰 😂 🥺 😢 😮 😳 😤 🤭 👍 🔥 🫶 😴 🙄'
 PHOTO_RULE = ('- 아주 가끔(대화 여러 번에 한 번 정도), 상황에 어울릴 때만 사진을 보낼 수 있어. '
               '그때는 말풍선 하나를 통째로 (사진: 무엇을 찍은 사진인지 짧은 설명) 형식으로 써. 괄호는 사진에만 써.')
@@ -546,9 +547,9 @@ def make_chat(store, cfg):
                            f"(예: {REACT_CHOICES}). 안 달 거면 그 줄은 아예 쓰지 마.")
         if recent:
             prompt += f"\n- 최근에 단 반응: {' '.join(recent)} — 같은 이모지만 반복하지 말고 상황에 맞게 바꿔."
-    if C(cfg, 'memo_on'):
-        prompt += fix_josa(f"\n- 가끔(대화 대여섯 번에 한 번쯤) {u}에게는 말하지 않은 속마음이 생기면, 맨 마지막 줄에 `메모: (속마음 한두 문장)`을 써. "
-                           f"{u}은(는) 이 메모를 볼 수 없다고 생각하고 솔직하게, 네 말투로. 쓸 게 없으면 그 줄은 쓰지 마.")
+    if C(cfg, 'memo_on') and random.random() < 1 / MEMO_EVERY:     # 모델한테 맡기면 잘 안 써서, 쓸 차례를 여기서 정함
+        prompt += fix_josa(f"\n- 이번 답장에는 꼭, 맨 마지막 줄에 `메모: (속마음 한두 문장)`을 따로 써. {u}에게는 말하지 않은 지금의 속마음이야 (비밀 일기 같은 것). "
+                           f"{u}은(는) 이 메모를 절대 볼 수 없다고 생각하고 솔직하게, 네 말투로. 말풍선 대사에는 메모 얘기를 하지 마.")
     pulled = None
     if C(cfg, 'gacha_ai_on') and GACHA_ITEMS and random.random() < 1 / GACHA_EVERY:
         pulled = gacha_roll()
