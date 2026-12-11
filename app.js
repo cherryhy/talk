@@ -12,7 +12,7 @@
     ai_name: 'AI', user_name: '나', timezone: 'Asia/Seoul', temperature: 0.95, max_bubbles: 4, one_sentence: false,
     max_chat_replies_per_day: 60, max_letter_replies: 5, memory_every: 40, memory_chars: 600, history: 30, history_days: 3,
     nudge_on: true, nudge_hours: 4, nudge_per_day: 2, push_replies: false, react_on: true,
-    sticker_on: true, anniv_start: '', bday_user: '', bday_ai: '', memo_on: true, gacha_ai_on: true
+    sticker_on: true, anniv_start: '', bday_user: '', bday_ai: '', memo_on: true, gacha_ai_on: true, mood_on: true, status_on: true, photo_diary_on: true
   };
   var PUSHF = 'data/push.json';
   var PROMPT_DEF = {
@@ -203,6 +203,7 @@
     d.chat.sort(function (a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; });
     store = d;
     applySkin(); paintStk();
+    if ($('#hStat')) updateBusy();
     if ($('#tabGacha') && $('#tabGacha').classList.contains('on')) renderGacha();
   }
   async function reload(quiet) {
@@ -278,7 +279,13 @@
     else if (busyWith('letter')) s = '편지 쓰는 중…';
     else if (busyWith('reply')) s = '답글 쓰는 중…';
     else if (busyWith('memory')) s = '기억 정리 중…';
-    $('#hSub').textContent = s || ddayText();
+    $('#hSub').textContent = s || headSub();
+    var st = (store.status || {}).text || '';
+    $('#hStat').textContent = st; $('#hStat').classList.toggle('hide', !st || !!s);
+  }
+  function headSub() {
+    var md = store.mood || {}, mt = md.t ? ((md.e ? md.e + ' ' : '') + md.t) : '';
+    return [ddayText(), mt].filter(Boolean).join(' · ');
   }
 
   // 저장 추적 (modifyJSON 이 끝나기 전엔 AI 를 부르지 않음)
@@ -299,7 +306,7 @@
     var photo = !me && PHOTO_RE.exec((m.text || '').trim());
     if (m.sticker) parts.push('<img class="stk" src="stickers/' + esc(m.sticker) + '.svg" alt="이모티콘">');
     else if (m.card) parts.push(cardHTML(m.card));
-    else if (photo) parts.push('<div class="photo"><i>📷</i><span>' + esc(photo[1]) + '</span></div>');
+    else if (photo) parts.push('<div class="photo pd" data-pid="' + esc(m.id) + '">' + sceneSVG(photo[1], m.at, m.id) + '<span>' + esc(photo[1]) + '</span></div>');
     else {
       if (m.img) parts.push('<img class="pic ' + (m.land ? 'land' : 'port') + '" data-img="' + esc(m.img) + '" alt="사진">');
       if (shown) parts.push('<div class="bub' + (m.img ? '' : ' top') + '">' + linkify(esc(shown)) + (first && !m.img ? '<i class="deco"></i>' : '') + '</div>');
@@ -365,6 +372,8 @@
   list.addEventListener('click', function (e) {
     var img = e.target.closest('img[data-img]');
     if (img && img.src) return showImage(img.src);
+    var pd = e.target.closest('.photo.pd');
+    if (pd) return showPhoto(pd.dataset.pid);
     if (e.target.closest('[data-retry]')) { chatFailed = false; renderChat(); return runChat(); }
     var rb = e.target.closest('[data-react]');
     if (rb) { var mm = findMsg(rb.closest('[data-mid]').dataset.mid); if (mm && mm.from === 'ai') return reactPicker(mm.id); return; }
@@ -508,6 +517,122 @@
     } catch (e) { store.chat = store.chat.filter(function (x) { return x.id !== m.id; }); renderChat(); handleErr(e); }
   }
 
+
+
+  // ---------------------------------------------------------------- 사진 일기: (사진: 설명) → 그림
+  //   설명 글의 낱말(장소 · 시간 · 날씨 · 소품)을 보고 납작한 그림을 그려요. 같은 글이면 항상 같은 그림.
+  var SC_BG = [
+    ['room', /(^|[^가-힣])방(?=$|[^가-힣]|에|이|안|으로)|침대|이불|책상|소파|거실|침실|작업실|베개|담요/g],
+    ['cafe', /카페|커피숍|디저트 ?가게|빵집|레스토랑|식당|테이블|라떼/g],
+    ['sea', /바다|해변|파도|항구|포지타노|(^|[^가-힣])섬(?=$|[^가-힣]|에|이)|모래사장|배 위|요트|수평선/g],
+    ['mountain', /(^|[^가-힣])산(?=$|[^가-힣]|에|이|을|속|길|꼭대기|위)|설산|알프스|융프라우|봉우리|스키|하이킹|설경|만년설|그린델발트/g],
+    ['field', /목장|초원|풀밭|들판|잔디|언덕|양떼|젖소|울타리|농장/g],
+    ['forest', /숲|나무|공원|산책로|정원/g],
+    ['city', /도시|거리|빌딩|야경|시내|골목|기차역|타워|도쿄|서울|[0-9]+층|창밖|간판|네온|광장/g]
+  ];
+  var SC_ITEM = [
+    ['sheep', /양(?!말|념|보|파|쪽|손|이 )/], ['cow', /젖소|소가|소 한|소 두|누운 소|게으른 소/], ['snowman', /눈사람/],
+    ['cherry', /체리/], ['strawberry', /딸기/], ['cat', /고양이|냥이/], ['cake', /케이크|디저트|파르페|타르트/],
+    ['cup', /커피|라떼|코코아|핫초코|차 한|찻잔|머그|우유/], ['book', /책|동화|일기장/], ['flower', /꽃|장미|튤립/],
+    ['ring', /반지|커플링/], ['heart', /하트/], ['lolli', /사탕|막대사탕/]
+  ];
+  function sceneOf(text, at) {
+    var t = String(text || '').replace(/고양이/g, '냥이').replace(/산책|책상/g, function (w) { return w === '산책' ? '걷기' : '데스크'; }), best = null;
+    SC_BG.forEach(function (b, i) {
+      var ms = t.match(b[1]); if (!ms) return;
+      var pos = t.search(b[1]);
+      if (!best || ms.length > best.n || (ms.length === best.n && pos < best.pos)) best = { k: b[0], n: ms.length, pos: pos };
+    });
+    var h = +String(at || '').slice(11, 13);
+    var time = /밤|야경|별빛|달빛|자정|새벽|한밤/.test(t) ? 'night' : /노을|해질|석양|저녁|해 질/.test(t) ? 'sunset' : /아침|햇살|일출|해 뜨|모닝|이른/.test(t) ? 'morning' : /낮|오후|점심|한낮/.test(t) ? 'day'
+      : (h >= 20 || h < 5) ? 'night' : h < 9 ? 'morning' : h >= 17 ? 'sunset' : 'day';
+    var weather = /눈(?=이 |이$|송이|발|보라|이 내|이 와|이 오|이 쌓|덮|길|밭|꽃|사람)|함박눈|첫눈|설경|눈 내|눈 오|눈 쌓|눈 덮|하얀 눈/.test(t) ? 'snow' : /비(?=가|오|내|에 젖|소리|바람)|비 오|비 내|빗|우산|장마|소나기/.test(t) ? 'rain' : /흐림|흐린|구름|안개|잿빛/.test(t) ? 'cloud' : 'clear';
+    var items = SC_ITEM.filter(function (x) { return x[1].test(t); }).map(function (x) { return x[0]; }).slice(0, 3);
+    return { bg: best ? best.k : (weather === 'snow' ? 'mountain' : 'field'), time: time, weather: weather, items: items };
+  }
+  function seeded(str) { var s = 0; for (var i = 0; i < str.length; i++) s = (s * 31 + str.charCodeAt(i)) >>> 0; return function () { s = (s * 1103515245 + 12345) >>> 0; return (s >>> 8) / 16777216; }; }
+  var SKY = { morning: ['#ffe2cc', '#bfe0ff'], day: ['#86c9ff', '#d8f0ff'], sunset: ['#ffb08a', '#ffe0b0'], night: ['#18213f', '#34406f'] };
+  function scItem(k, x, y, s, night) {
+    var g = '<g transform="translate(' + x + ' ' + y + ') scale(' + s + ')">', e = '</g>';
+    switch (k) {
+      case 'sheep': return g + '<g fill="#fff" stroke="#d6d0d8" stroke-width="1">' + [[-10, -4], [0, -8], [10, -4], [-12, 4], [12, 4], [0, 6]].map(function (p) { return '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="8"/>'; }).join('') + '</g><rect x="-9" y="10" width="4" height="9" fill="#4a3c40"/><rect x="5" y="10" width="4" height="9" fill="#4a3c40"/><ellipse cx="15" cy="-4" rx="6" ry="7" fill="#4a3c40"/>' + e;
+      case 'cow': return g + '<rect x="-20" y="-12" width="36" height="20" rx="8" fill="#fff"/><ellipse cx="-8" cy="-4" rx="6" ry="5" fill="#3d3438"/><ellipse cx="7" cy="2" rx="5" ry="4" fill="#3d3438"/><rect x="-16" y="6" width="4" height="10" fill="#fff"/><rect x="8" y="6" width="4" height="10" fill="#fff"/><rect x="12" y="-18" width="16" height="14" rx="5" fill="#fff"/><rect x="18" y="-8" width="11" height="6" rx="3" fill="#ffb8c8"/>' + e;
+      case 'snowman': return g + '<circle cx="0" cy="4" r="13" fill="#fff" stroke="#d6d0d8"/><circle cx="0" cy="-15" r="9" fill="#fff" stroke="#d6d0d8"/><rect x="-9" y="-9" width="18" height="4" rx="2" fill="#ff6f8f"/><circle cx="-3" cy="-16" r="1.4" fill="#333"/><circle cx="3" cy="-16" r="1.4" fill="#333"/><path d="M0 -13 l6 1.5 -6 1.5z" fill="#ff9a3c"/>' + e;
+      case 'cherry': return g + '<path d="M-5 0 Q-2 -16 8 -20 M5 2 Q6 -12 8 -20" stroke="#5a8a3f" stroke-width="2" fill="none"/><circle cx="-6" cy="4" r="7" fill="#e0234a"/><circle cx="6" cy="6" r="7" fill="#c81d3f"/>' + e;
+      case 'strawberry': return g + '<path d="M0 14 C-14 6 -14 -6 -8 -8 C-4 -10 4 -10 8 -8 C14 -6 14 6 0 14z" fill="#f0506f"/><path d="M0 -8 l-8 -5 6 0 2 -5 2 5 6 0z" fill="#6fb35a"/><circle cx="-4" cy="0" r="1" fill="#ffe7b8"/><circle cx="4" cy="2" r="1" fill="#ffe7b8"/><circle cx="0" cy="7" r="1" fill="#ffe7b8"/>' + e;
+      case 'cat': return g + '<ellipse cx="0" cy="6" rx="12" ry="10" fill="' + (night ? '#f2e6d8' : '#4a3c40') + '"/><circle cx="0" cy="-8" r="9" fill="' + (night ? '#f2e6d8' : '#4a3c40') + '"/><path d="M-8 -12 l1 -9 6 5z M8 -12 l-1 -9 -6 5z" fill="' + (night ? '#f2e6d8' : '#4a3c40') + '"/><circle cx="-3" cy="-8" r="1.6" fill="#ffd36e"/><circle cx="3" cy="-8" r="1.6" fill="#9fd6ff"/><path d="M12 8 q10 -2 8 -14" stroke="' + (night ? '#f2e6d8' : '#4a3c40') + '" stroke-width="4" fill="none" stroke-linecap="round"/>' + e;
+      case 'cake': return g + '<rect x="-14" y="-6" width="28" height="18" rx="3" fill="#fff3e6"/><rect x="-14" y="-6" width="28" height="6" rx="3" fill="#ffb8cf"/><rect x="-14" y="4" width="28" height="3" fill="#ffd1df"/><circle cx="0" cy="-10" r="4" fill="#f0506f"/>' + e;
+      case 'cup': return g + '<rect x="-10" y="-8" width="18" height="18" rx="4" fill="#fff"/><path d="M8 -4 q7 0 7 5 t-7 5" stroke="#fff" stroke-width="3" fill="none"/><rect x="-8" y="-6" width="14" height="4" rx="2" fill="#b98068"/><path d="M-4 -12 q-3 -4 0 -8 M2 -12 q-3 -4 0 -8" stroke="#fff" stroke-width="1.6" fill="none" opacity=".8"/>' + e;
+      case 'book': return g + '<path d="M0 -8 q-10 -5 -18 -2 v20 q8 -3 18 2z" fill="#fff8f0"/><path d="M0 -8 q10 -5 18 -2 v20 q-8 -3 -18 2z" fill="#ffe3ec"/><path d="M-14 -2 h9 M-14 3 h9 M5 -2 h9" stroke="#d9b9a0" stroke-width="1.4"/>' + e;
+      case 'flower': return g + '<path d="M0 0 v18" stroke="#6fb35a" stroke-width="2.4"/>' + [0, 72, 144, 216, 288].map(function (a) { return '<ellipse cx="0" cy="-7" rx="4" ry="6" fill="#ff8fb1" transform="rotate(' + a + ')"/>'; }).join('') + '<circle r="3.4" fill="#ffd36e"/>' + e;
+      case 'ring': return g + '<circle cx="0" cy="4" r="9" fill="none" stroke="#e7e9f0" stroke-width="3.5"/><path d="M-5 -6 l2.5 -4 h5 l2.5 4 -5 5z" fill="#ff9fc0"/>' + e;
+      case 'heart': return g + '<path d="M0 8 C-12 -2 -10 -12 -3 -11 Q0 -10 0 -7 Q0 -10 3 -11 C10 -12 12 -2 0 8z" fill="#ff6f9f"/>' + e;
+      case 'lolli': return g + '<rect x="-1.5" y="0" width="3" height="20" fill="#fff"/><circle cx="0" cy="-6" r="10" fill="#ff7f9f"/><path d="M0 -6 m-6 0 a6 6 0 1 1 6 6 a3.6 3.6 0 1 1 -3.6 -3.6" stroke="#fff" stroke-width="2" fill="none"/>' + e;
+    }
+    return '';
+  }
+  function sceneSVG(text, at, id) {
+    var sc = sceneOf(text, at), R = seeded((id || '') + text), night = sc.time === 'night', i, h = '';
+    var sky = SKY[sc.time], W = 320, H = 200;
+    if (sc.weather === 'cloud' || sc.weather === 'rain') sky = night ? ['#1c2236', '#3a4258'] : ['#a9b6c8', '#dde3ec'];
+    var gid = 'g' + Math.floor(R() * 1e9);
+    h += '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + sky[0] + '"/><stop offset="1" stop-color="' + sky[1] + '"/></linearGradient></defs>';
+    var indoor = sc.bg === 'room' || sc.bg === 'cafe';
+    var skyRect = indoor ? [150, 24, 140, 96] : [0, 0, W, H];
+    var outside = '<rect x="' + skyRect[0] + '" y="' + skyRect[1] + '" width="' + skyRect[2] + '" height="' + skyRect[3] + '" fill="url(#' + gid + ')"/>';
+    // 해 · 달 · 별
+    var sx = indoor ? 250 : 60 + R() * 200, sy = indoor ? 52 : (sc.time === 'sunset' ? 112 : sc.time === 'morning' ? 70 : 44);
+    if (night) {
+      for (i = 0; i < (indoor ? 5 : 14); i++) outside += '<circle cx="' + (skyRect[0] + R() * skyRect[2]) + '" cy="' + (skyRect[1] + R() * skyRect[3] * .6) + '" r="' + (0.8 + R() * 1.2) + '" fill="#fff" opacity="' + (.5 + R() * .5) + '"/>';
+      if (sc.weather === 'clear') outside += '<circle cx="' + sx + '" cy="' + sy + '" r="14" fill="#fff6d6"/><circle cx="' + (sx + 7) + '" cy="' + (sy - 4) + '" r="12" fill="' + sky[0] + '"/>';
+    } else if (sc.weather === 'clear') outside += '<circle cx="' + sx + '" cy="' + sy + '" r="' + (sc.time === 'sunset' ? 24 : 18) + '" fill="#fff3c4"/>';
+    if (sc.weather !== 'clear' || (!night && R() < .7)) {
+      var cc = sc.weather === 'clear' ? '#fff' : night ? '#4a5270' : '#eef1f6';
+      for (i = 0; i < (indoor ? 1 : 3); i++) { var cx = skyRect[0] + 20 + R() * (skyRect[2] - 60), cy = skyRect[1] + 18 + R() * 30;
+        outside += '<g fill="' + cc + '" opacity=".95"><ellipse cx="' + cx + '" cy="' + cy + '" rx="22" ry="9"/><ellipse cx="' + (cx + 12) + '" cy="' + (cy - 6) + '" rx="13" ry="9"/></g>'; }
+    }
+    // 배경
+    var land = night ? .55 : 1, g = '';
+    function dim(c) { return night ? 'color-mix(in srgb, ' + c + ' 55%, #1c2647)' : c; }
+    if (sc.bg === 'mountain') {
+      g += '<path d="M-10 150 L70 60 L130 125 L190 40 L280 140 L330 110 V200 H-10z" fill="' + dim('#a9b8d6') + '"/>';
+      g += '<path d="M70 60 L52 80 L64 78 L74 86 L86 76z M190 40 L168 66 L182 62 L192 72 L206 60z" fill="#fff"/>';
+      g += '<path d="M-10 160 Q80 140 160 158 T330 150 V200 H-10z" fill="' + dim(sc.weather === 'snow' ? '#f4f6fb' : '#9fd08a') + '"/>';
+    } else if (sc.bg === 'field') {
+      g += '<path d="M-10 130 Q70 100 150 124 T330 116 V200 H-10z" fill="' + dim('#b9e09a') + '"/><path d="M-10 156 Q90 136 180 152 T330 146 V200 H-10z" fill="' + dim(sc.weather === 'snow' ? '#f4f6fb' : '#93cf7c') + '"/>';
+      for (i = 0; i < 9; i++) g += '<rect x="' + (14 + i * 36) + '" y="128" width="4" height="22" fill="' + dim('#c99a6b') + '"/>';
+      g += '<rect x="10" y="133" width="300" height="3" fill="' + dim('#c99a6b') + '"/><rect x="10" y="142" width="300" height="3" fill="' + dim('#c99a6b') + '"/>';
+    } else if (sc.bg === 'forest') {
+      g += '<rect x="0" y="150" width="320" height="50" fill="' + dim(sc.weather === 'snow' ? '#f4f6fb' : '#8fca7a') + '"/>';
+      for (i = 0; i < 11; i++) { var tx = i * 32 + R() * 10, th = 50 + R() * 40;
+        g += '<path d="M' + tx + ' ' + (154 - th) + ' L' + (tx - 18) + ' 156 H' + (tx + 18) + 'z" fill="' + dim(i % 2 ? '#4f9a6a' : '#3f8a5e') + '"/>' + (sc.weather === 'snow' ? '<path d="M' + tx + ' ' + (154 - th) + ' l-6 14 h12z" fill="#fff"/>' : ''); }
+    } else if (sc.bg === 'sea') {
+      g += '<rect x="0" y="122" width="320" height="78" fill="' + dim('#4aa8d8') + '"/>';
+      g += '<path d="M20 140 h80 M200 156 h90 M60 176 h110" stroke="#fff" stroke-width="2.4" opacity=".7"/>';
+      g += '<path d="M-10 200 V96 Q40 84 90 130 L120 200z" fill="' + dim('#d9b48a') + '"/>';
+      ['#ffd1c2', '#fff3b0', '#ffc2d6', '#fff', '#ffe0b0'].forEach(function (c, k) { g += '<rect x="' + (4 + (k % 3) * 22) + '" y="' + (104 + Math.floor(k / 3) * 18 + (k % 3) * 4) + '" width="16" height="13" fill="' + dim(c) + '"/>'; });
+      g += '<path d="M228 136 h26 l-4 6 h-18z" fill="#fff"/><path d="M240 134 V112 L254 132z" fill="#fff"/>';
+    } else if (sc.bg === 'city') {
+      for (i = 0; i < 9; i++) { var bx = i * 36 - 6 + R() * 8, bh = 50 + R() * 70, bw = 28 + R() * 10;
+        g += '<rect x="' + bx + '" y="' + (190 - bh) + '" width="' + bw + '" height="' + bh + '" fill="' + (night ? '#202a4c' : dim(['#e8a991', '#f0b8a0', '#d99f8a'][i % 3])) + '"/>';
+        for (var wy = 200 - bh; wy < 180; wy += 14) for (var wx = bx + 5; wx < bx + bw - 6; wx += 10) if (R() < (night ? .45 : .2)) g += '<rect x="' + wx + '" y="' + wy + '" width="4" height="6" fill="' + (night ? (R() < .5 ? '#ffd36e' : '#ff9fc0') : '#fff') + '" opacity=".8"/>'; }
+      g += '<rect x="0" y="186" width="320" height="14" fill="' + (night ? '#151c36' : dim('#c98d7a')) + '"/>';
+    } else {  // 방 · 카페 (실내)
+      var wall = sc.bg === 'cafe' ? '#f3dcc6' : '#ffe8ef', floor = sc.bg === 'cafe' ? '#c99a6b' : '#f2c9d6';
+      g = '<rect width="320" height="200" fill="' + (night ? '#5a4a66' : wall) + '"/>' + outside + '<rect x="146" y="20" width="148" height="104" fill="none" stroke="#fff" stroke-width="8"/><path d="M220 20 V124 M146 72 H294" stroke="#fff" stroke-width="4"/>' +
+        '<rect y="150" width="320" height="50" fill="' + (night ? '#4a3c56' : floor) + '"/>';
+      if (sc.bg === 'room') g += '<rect x="10" y="118" width="120" height="44" rx="10" fill="' + (night ? '#8f7aa8' : '#fff') + '"/><rect x="10" y="108" width="40" height="22" rx="8" fill="' + (night ? '#a993bf' : '#ffd1df') + '"/><rect x="40" y="126" width="90" height="36" rx="8" fill="' + (night ? '#7a6694' : '#ffb8cf') + '"/>';
+      else g += '<rect x="20" y="140" width="130" height="10" rx="3" fill="#8a5a4a"/><rect x="80" y="150" width="8" height="40" fill="#8a5a4a"/>';
+      if (night) g += '<circle cx="60" cy="40" r="40" fill="#ffd36e" opacity=".15"/>';
+    }
+    if (sc.weather === 'snow') for (i = 0; i < (indoor ? 14 : 40); i++) g += '<circle cx="' + (indoor ? 150 + R() * 140 : R() * W) + '" cy="' + (indoor ? 24 + R() * 96 : R() * H) + '" r="' + (1.2 + R() * 1.6) + '" fill="#fff" opacity=".9"/>';
+    if (sc.weather === 'rain') for (i = 0; i < (indoor ? 12 : 36); i++) { var rx = indoor ? 150 + R() * 136 : R() * W, ry = indoor ? 24 + R() * 86 : R() * H;
+      g += '<path d="M' + rx + ' ' + ry + ' l-3 9" stroke="#dfe8f5" stroke-width="1.4" opacity=".8"/>'; }
+    // 소품
+    var spots = indoor ? (sc.bg === 'cafe' ? [[52, 128], [96, 128], [124, 128]] : [[160, 172], [210, 176], [260, 172]]) : [[70, 168], [160, 176], [250, 168]];
+    sc.items.forEach(function (k, j) { g += scItem(k, spots[j][0], spots[j][1], indoor && sc.bg === 'cafe' ? .9 : 1.15, night); });
+    return '<svg class="scene" viewBox="0 0 320 200" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">' + h + (indoor ? g : outside + g) + '</svg>';
+  }
 
   // ---------------------------------------------------------------- 가챠 (포인트 · 뽑기 · 도감)
   //   전부 data/chat.json 의 gacha 칸에 (암호화돼서) 저장. AI 는 카드를 보여 줄 때만 부름.
@@ -752,10 +877,19 @@
     $('#lMore').classList.toggle('hide', !openLetter);
     if (openLetter && store.letters[openLetter]) return renderLetter(openLetter);
     openLetter = null;
-    $('#lTitle').textContent = lView === 'memo' ? '비밀 메모' : '편지';
-    var memos = (store.memos || []).slice().reverse();
+    $('#lTitle').textContent = lView === 'memo' ? '비밀 메모' : lView === 'photo' ? '사진 일기' : '편지';
+    var memos = (store.memos || []).slice().reverse(), photos = photoList();
     var h = '<div class="seg lseg"><button type="button" data-lv="letters" class="' + (lView === 'letters' ? 'on' : '') + '">✉️ 편지</button>' +
-      '<button type="button" data-lv="memo" class="' + (lView === 'memo' ? 'on' : '') + '">🔒 비밀 메모' + (memos.length ? ' ' + memos.length : '') + '</button></div>';
+      '<button type="button" data-lv="memo" class="' + (lView === 'memo' ? 'on' : '') + '">🔒 비밀 메모' + (memos.length ? ' ' + memos.length : '') + '</button>' +
+      '<button type="button" data-lv="photo" class="' + (lView === 'photo' ? 'on' : '') + '">📷 사진 일기' + (photos.length ? ' ' + photos.length : '') + '</button></div>';
+    if (lView === 'photo') {
+      h += '<p class="memo-hint">' + esc(aiName()) + iga(aiName()) + ' 보내 준 \'지금 여기\' 사진이에요. 선톡 때 가끔 와요. 📷</p>';
+      h += photos.length ? '<div class="pd-grid">' + photos.map(function (x) {
+        return '<button class="pd-card" data-pid="' + esc(x.id) + '">' + sceneSVG(x.text, x.at, x.id) + '<b>' + esc(shortDay(x.at)) + '</b><span>' + esc(x.text) + '</span></button>';
+      }).join('') + '</div>' : '<p class="empty" style="margin-top:20%">아직 사진 일기가 없어요<br>선톡이 올 때 가끔 사진도 같이 와요</p>';
+      body.innerHTML = h;
+      return;
+    }
     if (lView === 'memo') {
       h += '<p class="memo-hint">' + esc(aiName()) + iga(aiName()) + ' 몰래 적어 둔 속마음이에요. 대화하다 보면 가끔 하나씩 생겨요. 🤫</p>';
       h += memos.length ? memos.map(function (x) {
@@ -774,6 +908,19 @@
     body.innerHTML = h;
     if ($('#lGet')) $('#lGet').onclick = function () { getLetter(today, false); };
   }
+  function photoList() {
+    var seen = {}, out = [];
+    (store.photos || []).concat((store.chat || []).filter(function (r) { return r.from === 'ai' && PHOTO_RE.test((r.text || '').trim()); })
+      .map(function (r) { return { id: r.id, at: r.at, text: PHOTO_RE.exec(r.text.trim())[1] }; }))
+      .forEach(function (x) { if (!seen[x.id]) { seen[x.id] = 1; out.push(x); } });
+    return out.sort(function (a, b) { return a.at < b.at ? 1 : -1; });
+  }
+  function showPhoto(id) {
+    var x = photoList().filter(function (p) { return p.id === id; })[0]; if (!x) return;
+    fxOpen('<div class="pd-big">' + sceneSVG(x.text, x.at, x.id) + '<small>' + esc(shortDay(x.at) + ' ' + hm(x.at)) + '</small><p>' + esc(x.text) + '</p></div><button class="btn" id="pdOk">닫기</button>');
+    $('#pdOk').onclick = fxClose;
+    $('#modal').onclick = function (e) { if (e.target === $('#modal')) fxClose(); };
+  }
   async function getLetter(day, force) {
     var inputs = { date: day }; if (force) inputs.force = 'true';
     var p = requestAI('letter', inputs); renderLetters();
@@ -784,6 +931,7 @@
   $('#lBody').addEventListener('click', function (e) {
     var lv = e.target.closest('[data-lv]');
     if (lv) { lView = lv.dataset.lv; renderLetters(); $('#lBody').scrollTop = 0; return; }
+    var pc = e.target.closest('.pd-card'); if (pc) return showPhoto(pc.dataset.pid);
     var c = e.target.closest('.lcard'); if (!c) return;
     openLetter = c.dataset.day; renderLetters(); $('#lBody').scrollTop = 0;
   });
@@ -850,7 +998,7 @@
   function setPath(o, p, v) { var ks = p.split('.'), last = ks.pop(); ks.forEach(function (k) { if (typeof o[k] !== 'object' || o[k] === null) o[k] = {}; o = o[k]; }); o[last] = v; }
   var FIELDS = ['ai_name', 'user_name', 'timezone', 'ai_photo', 'prompt.character', 'prompt.user', 'prompt.examples', 'prompt.rules', 'prompt.chat', 'prompt.letter', 'prompt.reply', 'prompt.photo',
     'models.main', 'models.light', 'think.chat', 'think.letter', 'temperature', 'max_bubbles', 'one_sentence', 'max_chat_replies_per_day', 'max_letter_replies',
-    'memory_every', 'memory_chars', 'history', 'history_days', 'nudge_on', 'nudge_hours', 'nudge_per_day', 'push_replies', 'react_on', 'sticker_on', 'anniv_start', 'bday_user', 'bday_ai', 'memo_on', 'gacha_ai_on'];
+    'memory_every', 'memory_chars', 'history', 'history_days', 'nudge_on', 'nudge_hours', 'nudge_per_day', 'push_replies', 'react_on', 'sticker_on', 'anniv_start', 'bday_user', 'bday_ai', 'memo_on', 'gacha_ai_on', 'mood_on', 'status_on', 'photo_diary_on'];
   function changed() { return FIELDS.filter(function (p) { return JSON.stringify(getPath(draft, p)) !== JSON.stringify(getPath(orig, p)); }); }
   function settingsDirty() { return !!(orig && draft && changed().length); }
   function markDirty() { $('#saveBar').classList.toggle('hide', !settingsDirty()); }
@@ -900,6 +1048,9 @@
       '<div class="field"><div class="lab">창의성 (temperature)</div><div class="rng"><input type="range" min="0" max="2" step="0.05" data-p="temperature" value="' + esc(draft.temperature) + '"><b id="tVal">' + esc(draft.temperature) + '</b></div></div>' +
       '<div class="field"><div class="lab">말풍선 최대 개수</div><div class="rng"><input type="range" min="1" max="8" step="1" data-p="max_bubbles" value="' + esc(draft.max_bubbles) + '"><b id="bVal">' + esc(draft.max_bubbles) + '</b></div></div>' +
       '<label class="toggle"><span>캐릭터가 가끔 비밀 메모 남기기</span><input type="checkbox" class="sw" data-p="memo_on"' + (draft.memo_on ? ' checked' : '') + '></label>' +
+      '<label class="toggle"><span>화면 위에 캐릭터 기분 보이기</span><input type="checkbox" class="sw" data-p="mood_on"' + (draft.mood_on ? ' checked' : '') + '></label>' +
+      '<label class="toggle"><span>캐릭터가 가끔 상태 메시지 바꾸기</span><input type="checkbox" class="sw" data-p="status_on"' + (draft.status_on ? ' checked' : '') + '></label>' +
+      '<label class="toggle"><span>선톡 때 가끔 사진 일기 보내기</span><input type="checkbox" class="sw" data-p="photo_diary_on"' + (draft.photo_diary_on ? ' checked' : '') + '></label>' +
       '<label class="toggle"><span>캐릭터도 가끔 가챠 뽑기 (자랑하거나 선물)</span><input type="checkbox" class="sw" data-p="gacha_ai_on"' + (draft.gacha_ai_on ? ' checked' : '') + '></label>' +
       '<label class="toggle"><span>캐릭터가 가끔 이모티콘 보내기</span><input type="checkbox" class="sw" data-p="sticker_on"' + (draft.sticker_on ? ' checked' : '') + '></label>' +
       '<label class="toggle"><span>캐릭터가 가끔 내 메시지에 이모지 반응</span><input type="checkbox" class="sw" data-p="react_on"' + (draft.react_on ? ' checked' : '') + '></label>' +

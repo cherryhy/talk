@@ -380,3 +380,18 @@ body.skinned .msg.me .bub .deco::before { right: auto; left: -1px; }
 .gcard.miss { opacity: .85; }
 .msg.ai .gcard { background: var(--bub-ai, #fff); border-color: var(--bub-ai-line, var(--line)); }
 .msg.ai .gcard.r-SSR { background: linear-gradient(135deg, #fff1c2, #ffd9e8 55%, #e9dcff); border-color: #f2c86b; }
+
+/* ==== 기분 · 상태 메시지 · 사진 일기 ==== */
+.who-t .hstat { font-size: .7em; color: var(--sub); opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 0; max-width: 62vw; }
+.who-t .hstat::before { content: "💬 "; }
+.photo.pd { width: 236px; aspect-ratio: auto; padding: 0; gap: 0; justify-content: flex-start; align-items: stretch; text-align: left; background: var(--panel, #fff); cursor: pointer; }
+.photo.pd .scene { display: block; width: 100%; aspect-ratio: 16 / 10; }
+.photo.pd span { padding: 8px 11px 10px; font-size: .8em; line-height: 1.45; color: var(--sub); }
+.pd-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pd-card { display: flex; flex-direction: column; text-align: left; padding: 0; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; background: var(--panel, #fff); color: var(--text); font: inherit; min-width: 0; }
+.pd-card .scene { display: block; width: 100%; aspect-ratio: 16 / 11; }
+.pd-card b { font-size: .84em; padding: 8px 10px 0; }
+.pd-card span { font-size: .74em; color: var(--sub); margin: 3px 10px 10px; padding: 0; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.pd-big .scene { display: block; width: 100%; border-radius: 14px; aspect-ratio: 16 / 10; }
+.pd-big small { display: block; color: var(--sub); margin-top: 10px; font-size: .78em; }
+.pd-big p { margin: 4px 0 12px; line-height: 1.55; text-align: left; }

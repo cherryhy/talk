@@ -168,7 +168,10 @@ DEFAULTS = {
     'react_on': True,          # AI가 가끔 내 메시지에 이모지 반응
     'sticker_on': True,        # AI가 가끔 이모티콘 보내기
     'memo_on': True,           # AI가 가끔 비밀 메모(속마음) 남기기
-    'gacha_ai_on': True,       # AI도 가끔(답장 5번에 1번쯤) 가챠를 뽑아 자랑하거나 선물
+    'gacha_ai_on': True,
+    'mood_on': True,           # 답장마다 캐릭터 기분 (화면 위에 표시)
+    'status_on': True,         # 가끔 프로필 상태 메시지 바꾸기
+    'photo_diary_on': True,    # 선톡 때 가끔 '지금 여기' 사진 일기       # AI도 가끔(답장 5번에 1번쯤) 가챠를 뽑아 자랑하거나 선물
     'anniv_start': '',         # 사귄 날 YYYY-MM-DD (그날이 1일)
     'bday_user': '',           # 내 생일 MM-DD
     'bday_ai': '',             # AI 생일 MM-DD
@@ -458,7 +461,55 @@ def preview(rows):
     return '이모티콘을 보냈어요' if any(r.get('sticker') for r in rows) else '사진을 보냈어요'
 REACT = re.compile(r'\s*`?\s*반응\s*[:：]\s*(\S{1,8}?)\s*`?\s*(?:\n|$)')
 MEMO = re.compile(r'^[ \t]*[`*_\[(]*[ \t]*(?:비밀[ \t]*)?메모[ \t]*[`*_\])]*[ \t]*[:：][ \t]*[`*_]*[ \t]*(.+?)[ \t]*[`*_\])]*[ \t]*$', re.M)
-MEMO_EVERY = 5                  # 답장 몇 번에 한 번쯤 비밀 메모를 쓰게 할지
+MEMO_EVERY = 5
+def _line(key):
+    return re.compile(r'^[ \t]*[`*_\[(]*[ \t]*(?:' + key + r')[ \t]*[`*_\])]*[ \t]*[:：][ \t]*[`*_]*[ \t]*(.+?)[ \t]*[`*_\])]*[ \t]*$', re.M)
+MOOD_RE = _line('기분')
+STATUS_RE = _line(r'상태(?:[ \t]*메시지)?')
+MOOD_CHOICES = '😊 기분 좋음 / 🥰 설렘 / 😌 평온 / 😴 졸림 / 🥺 보고 싶음 / 😤 삐짐 / 😢 서운 / 😳 부끄 / 🙄 귀찮음 / 😏 장난기 / 🔥 신남 / 😰 걱정'
+STATUS_EVERY = 6                # 답장 몇 번에 한 번쯤 상태 메시지를 바꿀지
+PHOTO_NUDGE = 0.4               # 선톡이 사진 일기일 확률
+PHOTO_IN = re.compile(r'^\(\s*사진\s*[:：]\s*([^()]+?)\s*\)$')
+PHOTO_DETAIL = ("- 사진을 보낼 때는 설명에 장소, 시간대, 날씨, 사진에 보이는 것을 구체적으로 넣어. 이 설명으로 그림이 그려져 "
+                "(예: (사진: 눈 덮인 그린델발트 목장, 아침, 양 두 마리랑 누워 있는 게으른 젖소)).")
+
+
+def extra_rules(cfg, store, u, status_p, photo_force=False):
+    out = ''
+    if C(cfg, 'mood_on'):
+        out += f"\n- 맨 마지막 줄에 지금 네 기분을 `기분: (이모지 하나) (두세 글자)`로 써. 화면 위에 작게 표시돼 (예: {MOOD_CHOICES}). 대사에서 기분 얘기를 따로 할 필요는 없어."
+    if C(cfg, 'status_on') and random.random() < status_p:
+        cur = (store.get('status') or {}).get('text') or '(없음)'
+        out += fix_josa(f"\n- 이번엔 메신저 프로필 상태 메시지도 바꿔. 맨 마지막 줄에 `상태: (20자 안쪽 한 줄)`을 써. 지금 네 상황이나 기분을 네 말투로 (지금 상태 메시지: {cur}). 대사에서 상태 메시지 얘기는 하지 마.")
+    if C(cfg, 'photo_diary_on'):
+        out += '\n' + PHOTO_DETAIL
+        if photo_force:
+            out += fix_josa(f"\n- 이번 연락은 꼭 '지금 여기' 사진 한 장으로 시작해. 첫 말풍선을 (사진: ...)으로 쓰고, 이어서 {u}에게 한두 마디.")
+    return out
+
+
+def take_extras(text, at):
+    """답장 끝의 기분 / 상태 줄을 떼어 내서 patch 조각으로."""
+    ex = {}
+    moods = MOOD_RE.findall(text or '')
+    text = MOOD_RE.sub('', text or '')
+    sts = [x.strip() for x in STATUS_RE.findall(text) if x.strip()]
+    text = STATUS_RE.sub('', text)
+    if moods:
+        m = moods[-1].strip()
+        e = re.match(r'^(\S+?)\s+(.+)$', m)
+        if e and not re.search(r'[0-9A-Za-z가-힣ㄱ-ㅎ]', e.group(1)):
+            ex['mood'] = {'e': e.group(1), 't': e.group(2)[:8], 'at': at}
+        else:
+            ex['mood'] = {'e': '', 't': m[:8], 'at': at}
+    if sts:
+        ex['status'] = {'text': sts[-1].strip('"\'“”')[:40], 'at': at}
+    return text.strip(), ex
+
+
+def photo_rows(rows):
+    return [{'id': r['id'], 'at': r['at'], 'text': PHOTO_IN.match(r['text'].strip()).group(1)}
+            for r in rows if r.get('from') == 'ai' and PHOTO_IN.match((r.get('text') or '').strip())]                  # 답장 몇 번에 한 번쯤 비밀 메모를 쓰게 할지
 REACT_CHOICES = '❤️ 🥰 😂 🥺 😢 😮 😳 😤 🤭 👍 🔥 🫶 😴 🙄'
 PHOTO_RULE = ('- 아주 가끔(대화 여러 번에 한 번 정도), 상황에 어울릴 때만 사진을 보낼 수 있어. '
               '그때는 말풍선 하나를 통째로 (사진: 무엇을 찍은 사진인지 짧은 설명) 형식으로 써. 괄호는 사진에만 써.')
@@ -567,6 +618,7 @@ def make_chat(store, cfg):
                            f". {u}이(가) 이 중에 뭘 달라고 조르거나 갖고 싶어 하면, 네 성격대로 반응하고(투덜대거나 놀려도 되지만 결국 주는 경우가 많아) 줄 거면 맨 마지막 줄에 `선물: 아이디`를 써. 안 줄 거면 그 줄은 쓰지 마.")
     if imgs:
         prompt += fix_josa(f'\n- {u}이(가) 사진을 보냈어 (첨부). 사진을 직접 보고 그 내용에 맞게 반응해.')
+    prompt += extra_rules(cfg, store, u, 1 / STATUS_EVERY)
     cards = [r['card'] for r in pending if r.get('card')]
     if cards:
         prompt += fix_josa(f"\n- {u}이(가) 가챠(뽑기)에서 뽑은 걸 너한테 보여 줬어. 네 성격대로 그 물건에 반응해 줘.")
@@ -587,8 +639,10 @@ def make_chat(store, cfg):
     text = GACHA_RE.sub('', text or '')
     memos = [x.strip() for x in MEMO.findall(text or '') if x.strip()]
     text = MEMO.sub('', text or '').strip()
-    patch = {'chat': to_rows(bubbles(cfg, text), at, model),
-             'answered_upto': max(r['at'] for r in pending)}
+    text, ex = take_extras(text, at)
+    patch = dict(ex, chat=to_rows(bubbles(cfg, text), at, model), answered_upto=max(r['at'] for r in pending))
+    if photo_rows(patch['chat']):
+        patch['photos'] = photo_rows(patch['chat'])
     if pulled:
         give = (not pulled.get('miss')) and any(('선물' in g or '준' in g or '줄' in g) and '내' not in g for g in gives)
         card = dict(pulled, gift=give, by='ai')
@@ -744,7 +798,8 @@ def make_nudge(store, cfg):
               f"# 최근 대화\n{history(store, cfg, n=20, days=2)}\n\n"
               f"# 쓰는 법\n{names(cfg, P(cfg, 'chat', '짧은 말풍선 1~3개. 메신저처럼 자연스럽게.'))}\n"
               f"- 말풍선마다 줄을 바꿔. 메시지 본문만, 최대 {min(3, int(C(cfg, 'max_bubbles')))}줄.\n"
-              f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}" + sticker_rule(cfg))
+              f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}" + sticker_rule(cfg) +
+              extra_rules(cfg, store, u, 0.5, photo_force=random.random() < PHOTO_NUDGE))
     try:
         text, model = gemini(models(cfg, 'light'), system_prompt(cfg), prompt,
                              temperature=float(C(cfg, 'temperature')), think_level=think(cfg, 'chat'))
@@ -752,8 +807,12 @@ def make_nudge(store, cfg):
         print('[선톡 건너뜀]', str(e).split('\n')[0])
         return None
     at = stamp()
-    rows = to_rows(bubbles(cfg, text), at, model, nudge=True)[:3]
-    return {'chat': rows, 'push': {'title': C(cfg, 'ai_name'), 'body': clip(preview(rows), 90), 'tag': 'nudge'}}
+    text, ex = take_extras(text, at)
+    rows = to_rows(bubbles(cfg, text), at, model, nudge=True)[:4]
+    patch = dict(ex, chat=rows, push={'title': C(cfg, 'ai_name'), 'body': clip(preview(rows), 90), 'tag': 'nudge'})
+    if photo_rows(rows):
+        patch['photos'] = photo_rows(rows)
+    return patch
 
 
 # ---------------------------------------------------------------- 폰 알림 (웹 푸시)
@@ -839,6 +898,13 @@ def apply(store, patch):
             if inv.get(gv):
                 g['pt'] = (30 if g.get('pt') is None else g['pt']) + 3
             inv[gv] = inv.get(gv, 0) + 1
+    if patch.get('mood'):
+        store['mood'] = patch['mood']
+    if patch.get('status'):
+        store['status'] = patch['status']
+    if patch.get('photos'):                                  # 사진 일기 (최근 300장, 대화가 지워져도 남게)
+        have = {x.get('id') for x in store.get('photos') or []}
+        store['photos'] = ((store.get('photos') or []) + [x for x in patch['photos'] if x['id'] not in have])[-300:]
     if patch.get('memo'):                                    # 비밀 메모 (최근 300개)
         store['memos'] = ((store.get('memos') or []) + [patch['memo']])[-300:]
     if patch.get('celebrated'):                              # 기념일 축하는 하루 한 번
