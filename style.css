@@ -395,3 +395,7 @@ body.skinned .msg.me .bub .deco::before { right: auto; left: -1px; }
 .pd-big .scene { display: block; width: 100%; border-radius: 14px; aspect-ratio: 16 / 10; }
 .pd-big small { display: block; color: var(--sub); margin-top: 10px; font-size: .78em; }
 .pd-big p { margin: 4px 0 12px; line-height: 1.55; text-align: left; }
+
+/* 이어지는 말풍선 사이 간격: 카톡처럼 조금 더 띄우기 */
+.msg { margin-top: 8px; }
+.msg.first { margin-top: 16px; }
