@@ -475,6 +475,7 @@ STATUS_RE = _line(r'상태(?:[ \t]*메시지)?')
 MOOD_CHOICES = '😊 기분 좋음 / 🥰 설렘 / 😌 평온 / 😴 졸림 / 🥺 보고 싶음 / 😤 삐짐 / 😢 서운 / 😳 부끄 / 🙄 귀찮음 / 😏 장난기 / 🔥 신남 / 😰 걱정'
 STATUS_EVERY = 6                # 답장 몇 번에 한 번쯤 상태 메시지를 바꿀지
 PHOTO_NUDGE = 0.4               # 선톡이 사진 일기일 확률
+PHOTO_CHAT_EVERY = 8            # 평소 답장 몇 번에 한 번쯤 사진을 같이 보낼지
 PHOTO_IN = re.compile(r'^\(\s*사진\s*[:：]\s*([^()]+?)\s*\)$')
 PHOTO_DETAIL = ("- 사진을 보낼 때는 설명에 장소, 시간대, 날씨, 사진에 보이는 것을 구체적으로 넣어. 이 설명으로 그림이 그려져 "
                 "(예: (사진: 눈 덮인 그린델발트 목장, 아침, 양 두 마리랑 누워 있는 게으른 젖소)).")
@@ -489,8 +490,11 @@ def extra_rules(cfg, store, u, status_p, photo_force=False):
         out += fix_josa(f"\n- 이번엔 메신저 프로필 상태 메시지도 바꿔. 맨 마지막 줄에 `상태: (20자 안쪽 한 줄)`을 써. 지금 네 상황이나 기분을 네 말투로 (지금 상태 메시지: {cur}). 대사에서 상태 메시지 얘기는 하지 마.")
     if C(cfg, 'photo_diary_on'):
         out += '\n' + PHOTO_DETAIL
-        if photo_force:
+        if photo_force == 'chat':
+            out += fix_josa(f"\n- 이번 답장에는 지금 네가 있는 곳이나 보고 있는 걸 찍은 사진 한 장을 같이 보내. 말풍선 하나를 (사진: ...)으로 쓰고, 나머지는 평소처럼 대답.")
+        elif photo_force:
             out += fix_josa(f"\n- 이번 연락은 꼭 '지금 여기' 사진 한 장으로 시작해. 첫 말풍선을 (사진: ...)으로 쓰고, 이어서 {u}에게 한두 마디.")
+        out += fix_josa(f"\n- {u}이(가) 사진을 보여 달라거나 지금 뭐 하는지 보여 달라고 하면 (사진: ...)으로 보내 줘.")
     return out
 
 
@@ -624,7 +628,10 @@ def make_chat(store, cfg):
                            f". {u}이(가) 이 중에 뭘 달라고 조르거나 갖고 싶어 하면, 네 성격대로 반응하고(투덜대거나 놀려도 되지만 결국 주는 경우가 많아) 줄 거면 맨 마지막 줄에 `선물: 아이디`를 써. 안 줄 거면 그 줄은 쓰지 마.")
     if imgs:
         prompt += fix_josa(f'\n- {u}이(가) 사진을 보냈어 (첨부). 사진을 직접 보고 그 내용에 맞게 반응해.')
-    prompt += extra_rules(cfg, store, u, 1 / STATUS_EVERY)
+    prompt += extra_rules(cfg, store, u, 1 / STATUS_EVERY, photo_force='chat' if random.random() < 1 / PHOTO_CHAT_EVERY else False)
+    if len(pending) > 1:
+        prompt += fix_josa(f"\n- 네 마지막 답장 뒤로 {u}이(가) 메시지를 {len(pending)}개 보냈어. 전부 다 읽고, 하나씩 따로 대꾸하지 말고 한 흐름으로 자연스럽게 답해.")
+    prompt += "\n- 네가 바로 앞에서 이미 한 말은 되풀이하지 말고, 대화를 이어 가."
     cards = [r['card'] for r in pending if r.get('card')]
     if cards:
         prompt += fix_josa(f"\n- {u}이(가) 가챠(뽑기)에서 뽑은 걸 너한테 보여 줬어. 네 성격대로 그 물건에 반응해 줘.")

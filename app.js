@@ -444,7 +444,17 @@
   }
 
   // ---------------------------------------------------------------- 보내기
-  var input = $('#input'), attached = null, sendTimer = null;
+  var input = $('#input'), attached = null, sendTimer = null, lastKey = 0;
+  var REPLY_WAIT = 7000;            // 마지막으로 보내고 7초 동안 더 안 보내면 그때 한꺼번에 답장
+  function scheduleReply() {
+    clearTimeout(sendTimer);
+    sendTimer = setTimeout(function () {
+      sendTimer = null;
+      if (input.value.trim() && Date.now() - lastKey < 20000) return scheduleReply();   // 아직 치는 중이면 기다림
+      runChat();
+    }, REPLY_WAIT);
+  }
+  input.addEventListener('input', function () { lastKey = Date.now(); if (sendTimer) scheduleReply(); });
   function autosize() {
     input.style.height = 'auto'; input.style.height = Math.min(140, input.scrollHeight) + 'px';
     $('#btnSend').disabled = !input.value.trim() && !attached;
@@ -485,8 +495,7 @@
       await saveChat(function (d) { if (!d.chat.some(function (x) { return x.id === m.id; })) { d.chat.push(m); if (oocStrip(m.text) || m.img) msgPoint(d); } }, '메시지');
       renderChat();
       if (!oocStrip(m.text) && !m.img) { toast('다음 답부터 반영돼요'); return; }     // OOC 만 → 저장만
-      clearTimeout(sendTimer);
-      sendTimer = setTimeout(runChat, 4000);                                          // 4초 더 안 보내면 답장
+      scheduleReply();                                                                // 조금 더 안 보내면 답장
     } catch (e) {
       store.chat = store.chat.filter(function (x) { return x.id !== m.id; }); renderChat();
       if (!input.value) input.value = text; autosize();
@@ -513,7 +522,7 @@
     try {
       await saveChat(function (d) { if (!d.chat.some(function (x) { return x.id === m.id; })) { d.chat.push(m); msgPoint(d); } }, '이모티콘');
       renderChat();
-      clearTimeout(sendTimer); sendTimer = setTimeout(runChat, 4000);
+      scheduleReply();
     } catch (e) { store.chat = store.chat.filter(function (x) { return x.id !== m.id; }); renderChat(); handleErr(e); }
   }
 
@@ -774,7 +783,7 @@
     try {
       await saveChat(function (d) { if (!d.chat.some(function (x) { return x.id === m.id; })) d.chat.push(m); }, '가챠 보여 주기');
       renderChat();
-      clearTimeout(sendTimer); sendTimer = setTimeout(runChat, 4000);
+      scheduleReply();
     } catch (e) { store.chat = store.chat.filter(function (x) { return x.id !== m.id; }); renderChat(); handleErr(e); }
   }
   async function setSkin(id) {
@@ -823,7 +832,7 @@
   });
 
   async function runChat() {
-    clearTimeout(sendTimer);
+    clearTimeout(sendTimer); sendTimer = null;
     if (!unanswered().length) return;
     renderChat();
     var r = await requestAI('chat');
