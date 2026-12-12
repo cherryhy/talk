@@ -51,6 +51,8 @@ jobs:
       FORCE: ${{ inputs.force }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}     # 줄 서 있다가 늦게 시작해도 '지금' 최신 대화를 보게
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

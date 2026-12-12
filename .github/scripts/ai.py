@@ -885,6 +885,9 @@ def archive(chat):
 
 def apply(store, patch):
     store.pop('view', None)
+    if patch.get('answered_upto') and patch['answered_upto'] <= (store.get('answered_upto') or ''):
+        print('이미 다른 실행이 답한 메시지라서 이 답장은 버림 (중복 답장 방지)')
+        return store
     ids = {r.get('id') for r in store['chat']}
     for r in patch.get('chat') or []:
         if r['id'] not in ids:

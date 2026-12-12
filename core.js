@@ -165,13 +165,15 @@
     // mode: chat | letter | reply | memory. 끝날 때까지 기다림 → 'success' | 'failure' | 'timeout'
     async function runAI(mode, inputs) {
         var wf = '/actions/workflows/' + WORKFLOW;
-        var before = {};
-        try { ((await api(wf + '/runs?per_page=10')).workflow_runs || []).forEach(function (r) { before[r.id] = 1; }); } catch (e) {}
+        var before = {}, list = wf + '/runs?event=workflow_dispatch&per_page=30';
+        try { ((await api(list)).workflow_runs || []).forEach(function (r) { before[r.id] = 1; }); } catch (e) {}
+        var since = Date.now() - 60000;                        // 폰 시계가 조금 틀려도 되게 1분 여유
         await api(wf + '/dispatches', { method: 'POST', body: { ref: BRANCH, inputs: Object.assign({ mode: mode }, inputs || {}) } });
         for (var i = 0; i < 40; i++) {                         // 최대 약 6분
             await new Promise(function (r) { setTimeout(r, i < 3 ? 5000 : 9000); });
             var run = null;
-            try { run = ((await api(wf + '/runs?event=workflow_dispatch&per_page=10')).workflow_runs || []).filter(function (r) { return !before[r.id]; }).pop(); } catch (e) {}
+            // 방금 내가 부른 실행만 (예전 실행을 잘못 집어서 '끝났다'고 착각하면 답장이 두 번 옴)
+            try { run = ((await api(list)).workflow_runs || []).filter(function (r) { return !before[r.id] && Date.parse(r.created_at) >= since; }).pop(); } catch (e) {}
             if (!run || run.status !== 'completed') continue;
             return run.conclusion === 'success' ? 'success' : 'failure';
         }
