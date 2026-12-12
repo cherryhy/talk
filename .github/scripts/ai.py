@@ -133,6 +133,12 @@ def special_days(cfg, day):
 def today_note(cfg, day):
     n, sp = dday(cfg, day), special_days(cfg, day)
     bits = ([f'사귄 지 {n}일째'] if n and n > 0 else []) + ([f"오늘은 {', '.join(sp)}!"] if sp else [])
+    d0 = datetime.strptime(day, '%Y-%m-%d')
+    for k in range(1, 8):                       # 지난 기념일은 지났다고 못 박기 (대화·기억에 남은 '오늘 생일'에 끌려가지 않게)
+        past = (d0 - timedelta(days=k)).strftime('%Y-%m-%d')
+        for x in special_days(cfg, past):
+            if x not in sp:
+                bits.append(f"{x} → {int(past[5:7])}월 {int(past[8:])}일, {k}일 전에 이미 지났어. 오늘은 그날이 아니야")
     return (' (' + ' · '.join(bits) + ')') if bits else ''
 
 
@@ -724,7 +730,8 @@ def make_memory(store, cfg, extra_chat=(), letter=None, force=False):
               f"{C(cfg, 'memory_chars')}자 안쪽으로 다시 정리해 줘.\n"
               f"- {u}에 대해 새로 알게 된 사실, 요즘 상태, 약속·앞으로 있을 일(날짜 포함), 둘 사이에 있었던 중요한 일 위주.\n"
               "- 오래되고 덜 중요한 건 과감히 빼. 기존 기억에 사람이 직접 고친 내용은 존중해.\n"
-              "- 짧은 문장 목록으로, 대화에 실제로 나온 것만. 지어내지 마.\n\n"
+              "- 짧은 문장 목록으로, 대화에 실제로 나온 것만. 지어내지 마.\n"
+              "- '오늘', '어제', '지금', '이번 주' 같은 말은 쓰지 말고 꼭 날짜(예: 12월 10일)로 적어. 이미 지난 일은 지난 일로 적어.\n\n"
               f"# 기존 기억\n{m.get('summary') or '(없음)'}\n\n# 새 대화\n{convo or '(없음)'}{lt}")
     try:
         summary, _ = gemini(models(cfg, 'light'), '너는 대화 기록을 간결하게 정리하는 비서야.', prompt, temperature=0.3, think_level='low')
