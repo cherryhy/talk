@@ -203,7 +203,7 @@
     d.chat.sort(function (a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; });
     store = d;
     applySkin(); paintStk();
-    if ($('#hStat')) updateBusy();
+    if ($('#hSub')) updateBusy();
     if ($('#tabGacha') && $('#tabGacha').classList.contains('on')) renderGacha();
   }
   async function reload(quiet) {
@@ -281,7 +281,12 @@
     else if (busyWith('memory')) s = '기억 정리 중…';
     $('#hSub').textContent = s || headSub();
     var st = (store.status || {}).text || '';
-    $('#hStat').textContent = st; $('#hStat').classList.toggle('hide', !st || !!s);
+    var hs = $('#hStat');
+    if (!hs && $('#hSub')) {                    // 옛 화면(index.html)이 캐시에 남아 있어도 안 깨지게
+      hs = document.createElement('small'); hs.id = 'hStat'; hs.className = 'hstat hide';
+      $('#hSub').insertAdjacentElement('afterend', hs);
+    }
+    if (hs) { hs.textContent = st; hs.classList.toggle('hide', !st || !!s); }
   }
   function headSub() {
     var md = store.mood || {}, mt = md.t ? ((md.e ? md.e + ' ' : '') + md.t) : '';
@@ -655,7 +660,7 @@
     GACHA.items = j.items || []; GACHA.miss = j.miss || [];
     GACHA.items.forEach(function (x) { GACHA.byId[x.id] = x; });
     applySkin(); paintStk();
-    if ($('#tabGacha').classList.contains('on')) renderGacha();
+    if ($('#tabGacha') && $('#tabGacha').classList.contains('on')) renderGacha();
   }).catch(function () {});
   function today() { return stamp().slice(0, 10); }
   function gs() { var g = store.gacha || {}; return { pt: g.pt == null ? START_PT : g.pt, inv: g.inv || {}, ai_inv: g.ai_inv || {}, skin: g.skin || '', day: g.day || '', msg: g.msg || {} }; }
@@ -819,7 +824,7 @@
     $('#g1').onclick = function () { pull(1); };
     $('#g10').onclick = function () { pull(10); };
   }
-  $('#gBody').addEventListener('click', function (e) {
+  if ($('#gBody')) $('#gBody').addEventListener('click', function (e) {
     var sk = e.target.closest('[data-skin]');
     if (sk) return setSkin('');
     var c = e.target.closest('[data-gid]'); if (!c) return;
