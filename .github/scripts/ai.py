@@ -484,10 +484,11 @@ PHOTO_DETAIL = ("- 사진을 보낼 때는 설명에 장소, 시간대, 날씨, 
 def extra_rules(cfg, store, u, status_p, photo_force=False):
     out = ''
     if C(cfg, 'mood_on'):
-        out += f"\n- 맨 마지막 줄에 지금 네 기분을 `기분: (이모지 하나) (두세 글자)`로 써. 화면 위에 작게 표시돼 (예: {MOOD_CHOICES}). 대사에서 기분 얘기를 따로 할 필요는 없어."
+        out += f"\n- 맨 마지막 줄에는 (다른 표시 줄이 있어도 그 뒤에) 지금 네 기분을 `기분: (이모지 하나) (두세 글자)`로 써. 화면 위에 작게 표시돼 (예: {MOOD_CHOICES}). 대사에서 기분 얘기를 따로 할 필요는 없어."
     if C(cfg, 'status_on') and random.random() < status_p:
         cur = (store.get('status') or {}).get('text') or '(없음)'
-        out += fix_josa(f"\n- 이번엔 메신저 프로필 상태 메시지도 바꿔. 맨 마지막 줄에 `상태: (20자 안쪽 한 줄)`을 써. 지금 네 상황이나 기분을 네 말투로 (지금 상태 메시지: {cur}). 대사에서 상태 메시지 얘기는 하지 마.")
+        out += fix_josa(f"\n- 이번엔 메신저 프로필 상태 메시지도 꼭 바꿔. 대사 다 쓴 뒤, 기분 줄 바로 앞에 `상태: (20자 안쪽 한 줄)`을 따로 한 줄로 써. 지금 네 상황이나 기분을 네 말투로, 지금 것과 다르게 (지금 상태 메시지: {cur}). 대사에서 상태 메시지 얘기는 하지 마.")
+        print('[상태 메시지] 이번에 바꾸라고 요청함')
     if C(cfg, 'photo_diary_on'):
         out += '\n' + PHOTO_DETAIL
         if photo_force == 'chat':
@@ -514,6 +515,7 @@ def take_extras(text, at):
             ex['mood'] = {'e': '', 't': m[:8], 'at': at}
     if sts:
         ex['status'] = {'text': sts[-1].strip('"\'“”')[:40], 'at': at}
+    print(f"[표시 줄] 기분 {'있음' if moods else '없음'} · 상태 {'있음' if sts else '없음'}")      # 내용은 안 찍음 (로그는 공개)
     return text.strip(), ex
 
 
