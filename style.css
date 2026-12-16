@@ -441,3 +441,12 @@ body.skinned .msg.me .bub .deco::before { right: auto; left: -1px; }
 .cs-talk { background: rgba(255, 255, 255, .16); }
 .cs-end { background: #ff3b5c; transform: rotate(135deg); }
 .callscr.ended::after { content: "탭해서 닫기"; position: absolute; bottom: calc(env(safe-area-inset-bottom) + 30px); left: 0; right: 0; text-align: center; opacity: .6; font-size: 13px; }
+
+/* 통화: 신호 가는 중 → 연결됨 */
+.cs-av { position: relative; }
+.callscr.ringing .cs-av { animation: csring 1.6s ease-in-out infinite, cspulse 1.6s ease-out infinite; }
+@keyframes csring { 0%, 100% { transform: rotate(0); } 10% { transform: rotate(-6deg); } 20% { transform: rotate(6deg); } 30% { transform: rotate(-4deg); } 40% { transform: rotate(0); } }
+@keyframes cspulse { 0% { box-shadow: 0 0 0 0 rgba(255, 143, 177, .75); } 100% { box-shadow: 0 0 0 26px rgba(255, 143, 177, 0); } }
+.callscr.linking .cs-av { box-shadow: 0 0 0 6px rgba(80, 220, 140, .9), 0 0 30px rgba(80, 220, 140, .6); transition: box-shadow .3s; }
+.callscr.linking .cs-tm { color: #7ff0b0; font-weight: 700; opacity: 1; }
+.callscr.linking .cs-tm::before { content: "✓ "; }

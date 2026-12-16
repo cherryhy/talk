@@ -712,6 +712,7 @@
   function openCallScreen(cid, view) {
     var el = ensureCallScreen();
     call.cid = cid; call.view = !!view; call.shown = {}; call.queue = []; call.painted = {};
+    call.linked = !!view || callRows(cid).some(function (r) { return r.from === 'ai'; }); call.linkAt = 0;
     callRows(cid).forEach(function (r) { if (r.from === 'ai' || view) call.shown[r.id] = 1; });
     $('.cs-name', el).textContent = aiName();
     paintAvatar($('.cs-av', el));
@@ -720,29 +721,38 @@
     $('.cs-input', el).classList.add('hide');
     el.classList.remove('hide');
     clearInterval(call.timer);
-    call.timer = setInterval(paintCall, 1000);
+    call.timer = setInterval(paintCall, 700);
     paintCall();
   }
   function closeCallScreen() { var el = $('#callScr'); if (el) el.classList.add('hide'); clearInterval(call.timer); call.cid = null; }
   function paintCall() {
     var el = $('#callScr'); if (!el || !call.cid) return;
     var rows = callRows(call.cid), st = rows[0], en = rows.filter(function (r) { return r.call === 'end'; })[0];
+    var hasAi = rows.some(function (r) { return r.from === 'ai'; });
+    if (hasAi && !call.linked) {               // 신호 가다가 '받는' 순간: 잠깐 '통화 연결됨' 보여 주고 말 시작
+      call.linked = true; call.linkAt = Date.now();
+      if (navigator.vibrate) navigator.vibrate(60);
+      setTimeout(paintCall, 1700);
+    }
+    var linking = call.linkAt && Date.now() - call.linkAt < 1600;
+    el.classList.toggle('ringing', !hasAi && !en && !call.view);
+    el.classList.toggle('linking', !!linking);
     // 새로 온 캐릭터 말은 한 줄씩 차례로 (자막처럼)
     rows.forEach(function (r) { if (r.from === 'ai' && !call.shown[r.id] && call.queue.indexOf(r.id) < 0) call.queue.push(r.id); });
-    if (call.queue.length && !call.playing) {
+    if (call.queue.length && !call.playing && !linking) {
       call.playing = true;
       setTimeout(function () { call.shown[call.queue.shift()] = 1; call.playing = false; paintCall(); }, 1300);
     }
     var said = rows.filter(function (r) { return r.text && (r.from === 'me' || call.shown[r.id]); });
-    var hasAi = rows.some(function (r) { return r.from === 'ai'; });
     var waiting = !en && (busyWith('chat') || call.queue.length || (call.view ? false : unanswered().some(function (r) { return r.incall === call.cid; })));
-    $('.cs-tm', el).textContent = en ? '통화 종료 · ' + durText(st.at, en.at) : !hasAi ? '연결 중…' : '통화 중 · ' + durText(st.at);
+    var aiFirst = rows.filter(function (r) { return r.from === 'ai'; })[0];
+    $('.cs-tm', el).textContent = en ? '통화 종료 · ' + durText(st.at, en.at) : !hasAi ? '신호 가는 중' + '...'.slice(0, Math.floor(Date.now() / 700) % 4) : linking ? '통화 연결됨' : '통화 중 · ' + durText(call.linkAt ? new Date(call.linkAt).toISOString() : aiFirst.at);
     var box = $('.cs-lines', el), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
     call.painted = call.painted || {};
     box.innerHTML = said.map(function (r) {
       var fresh = !call.painted[r.id]; call.painted[r.id] = 1;
       return '<p class="' + (r.from === 'me' ? 'me' : 'ai') + (fresh ? ' new' : '') + '">' + esc(r.text) + '</p>'; }).join('') +
-      (waiting ? '<p class="ai dim">' + (hasAi ? '말하는 중…' : '신호 가는 중… 📳') + '</p>' : '');
+      (waiting && hasAi && !linking ? '<p class="ai dim">말하는 중…</p>' : '');
     if (atEnd) box.scrollTop = box.scrollHeight;
   }
   async function startCall() {
