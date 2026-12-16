@@ -399,3 +399,45 @@ body.skinned .msg.me .bub .deco::before { right: auto; left: -1px; }
 /* 이어지는 말풍선 사이 간격: 카톡처럼 조금 더 띄우기 */
 .msg { margin-top: 8px; }
 .msg.first { margin-top: 16px; }
+
+/* ==== 부재중 전화 · 통화 ==== */
+.callcard { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 18px; background: var(--bub-ai, #fff); border: 2px solid var(--bub-ai-line, var(--line)); min-width: 200px; cursor: pointer; }
+.msg.me .callcard { background: var(--bub-me, #fff); border-color: var(--bub-me-line, var(--line)); }
+.callcard > i { font-style: normal; width: 36px; height: 36px; border-radius: 50%; background: var(--chip); display: grid; place-items: center; font-size: 17px; flex: none; }
+.callcard b { display: block; font-size: .92em; }
+.callcard.missed b { color: #e0234a; }
+.callcard small { color: var(--sub); font-size: .76em; }
+.callcard button { margin-left: auto; border: 0; background: var(--accent); color: #fff; border-radius: 14px; padding: 7px 11px; font: inherit; font-size: .78em; font-weight: 700; }
+.vmcard { padding: 9px 12px; border-radius: 18px; background: var(--bub-ai, #fff); border: 2px solid var(--bub-ai-line, var(--line)); width: 220px; max-width: 100%; cursor: pointer; }
+.vm-top { display: flex; align-items: center; gap: 8px; }
+.vm-top .pl { width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 11px; flex: none; }
+.vm-top .wave { flex: 1; display: flex; gap: 2px; align-items: center; }
+.vm-top .wave i { width: 3px; border-radius: 2px; background: var(--bub-ai-line, #f3a5c0); }
+.vm-top small { color: var(--sub); font-size: .72em; }
+.vm-text { display: none; margin: 8px 2px 2px; font-size: .86em; line-height: 1.5; color: var(--text); white-space: pre-wrap; }
+.vmcard.open .vm-text { display: block; }
+.vmcard.open .pl { font-size: 0; } .vmcard.open .pl::before { content: "❚❚"; font-size: 9px; }
+.callscr { position: fixed; inset: 0; z-index: 60; max-width: 480px; margin: 0 auto; display: flex; flex-direction: column; color: #fff;
+  background: linear-gradient(180deg, #2a1d2f, #4a2b3f 70%, #6a3a55); padding: calc(env(safe-area-inset-top) + 30px) 0 calc(env(safe-area-inset-bottom) + 24px); }
+.callscr.hide { display: none; }
+.cs-top { text-align: center; }
+.cs-av { width: 96px; height: 96px; margin: 0 auto 12px; border-radius: 38%; font-size: 32px; }
+.cs-name { margin: 0; font-size: 24px; }
+.cs-tm { opacity: .75; margin-top: 6px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.cs-lines { flex: 1; overflow-y: auto; padding: 22px 20px 10px; display: flex; flex-direction: column; gap: 9px; }
+.cs-lines p { margin: 0; max-width: 85%; padding: 10px 14px; border-radius: 16px; line-height: 1.45; font-size: 15px; }
+.cs-lines p.new { animation: csin .35s both; }
+.cs-lines p.ai { background: rgba(255, 255, 255, .13); align-self: flex-start; }
+.cs-lines p.me { background: rgba(255, 143, 177, .45); align-self: flex-end; }
+.cs-lines p.dim { opacity: .5; }
+@keyframes csin { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.cs-input { display: flex; gap: 8px; padding: 6px 16px 10px; }
+.cs-input.hide { display: none; }
+.cs-input input { flex: 1; border: 0; border-radius: 20px; padding: 11px 14px; font: inherit; font-size: 16px; background: rgba(255, 255, 255, .92); color: #222; }
+.cs-send { border: 0; width: 42px; border-radius: 50%; background: #ff8fb1; color: #fff; font-size: 18px; }
+.cs-btns { display: flex; justify-content: center; gap: 64px; padding-top: 8px; }
+.cs-btns.hide { display: none; }
+.cs-btns button { width: 64px; height: 64px; border-radius: 50%; border: 0; font-size: 26px; }
+.cs-talk { background: rgba(255, 255, 255, .16); }
+.cs-end { background: #ff3b5c; transform: rotate(135deg); }
+.callscr.ended::after { content: "탭해서 닫기"; position: absolute; bottom: calc(env(safe-area-inset-bottom) + 30px); left: 0; right: 0; text-align: center; opacity: .6; font-size: 13px; }

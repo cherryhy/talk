@@ -12,7 +12,7 @@
     ai_name: 'AI', user_name: '나', timezone: 'Asia/Seoul', temperature: 0.95, max_bubbles: 4, one_sentence: false,
     max_chat_replies_per_day: 60, max_letter_replies: 5, memory_every: 40, memory_chars: 600, history: 30, history_days: 3,
     nudge_on: true, nudge_hours: 4, nudge_per_day: 2, push_replies: false, react_on: true,
-    sticker_on: true, anniv_start: '', bday_user: '', bday_ai: '', memo_on: true, gacha_ai_on: true, mood_on: true, status_on: true, photo_diary_on: true
+    sticker_on: true, anniv_start: '', bday_user: '', bday_ai: '', memo_on: true, gacha_ai_on: true, mood_on: true, status_on: true, photo_diary_on: true, call_on: true
   };
   var PUSHF = 'data/push.json';
   var PROMPT_DEF = {
@@ -204,6 +204,7 @@
     store = d;
     applySkin(); paintStk();
     if ($('#hSub')) updateBusy();
+    if (call && call.cid) paintCall();
     if ($('#tabGacha') && $('#tabGacha').classList.contains('on')) renderGacha();
   }
   async function reload(quiet) {
@@ -310,6 +311,7 @@
     var inner = '', parts = [];
     var photo = !me && PHOTO_RE.exec((m.text || '').trim());
     if (m.sticker) parts.push('<img class="stk" src="stickers/' + esc(m.sticker) + '.svg" alt="이모티콘">');
+    else if (m.callLog || m.call) parts.push(callCardHTML(m));
     else if (m.card) parts.push(cardHTML(m.card));
     else if (photo) parts.push('<div class="photo pd" data-pid="' + esc(m.id) + '">' + sceneSVG(photo[1], m.at, m.id) + '<span>' + esc(photo[1]) + '</span></div>');
     else {
@@ -339,15 +341,15 @@
   }
   function unanswered() {    // AI 가 아직 답하지 않은 내 메시지 (OOC 만 있던 것은 빼고)
     var upto = store.answered_upto || '';
-    return store.chat.filter(function (r) { return r.from === 'me' && r.at > upto && (oocStrip(r.text) || r.img || r.sticker || r.card); });
+    return store.chat.filter(function (r) { return r.from === 'me' && r.at > upto && r.call !== 'end' && (oocStrip(r.text) || r.img || r.sticker || r.card || r.call === 'start'); });
   }
   function renderChat(keepPos) {
     var atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
     var prevH = list.scrollHeight, prevTop = list.scrollTop;
     var all = store.chat;
     var start = Math.max(0, all.length - renderCount);
-    var rows = all.slice(start);
-    var pend = unanswered();
+    var rows = collapseCalls(all.slice(start));
+    var pend = unanswered().filter(function (r) { return !r.incall; });
     var typing = busyWith('chat');
     var retryId = null;
     if (!typing && pend.length) {
@@ -379,6 +381,10 @@
     if (img && img.src) return showImage(img.src);
     var pd = e.target.closest('.photo.pd');
     if (pd) return showPhoto(pd.dataset.pid);
+    if (e.target.closest('[data-redial]')) return startCall();
+    var vmc = e.target.closest('[data-vm]'); if (vmc) { vmc.classList.toggle('open'); return; }
+    var cl = e.target.closest('.callcard.log');
+    if (cl) { var cc = cl.dataset.cid; return openCallScreen(cc, callEnded(cc) || ageMs(callRows(cc)[0].at) > 3 * 3600 * 1000); }
     if (e.target.closest('[data-retry]')) { chatFailed = false; renderChat(); return runChat(); }
     var rb = e.target.closest('[data-react]');
     if (rb) { var mm = findMsg(rb.closest('[data-mid]').dataset.mid); if (mm && mm.from === 'ai') return reactPicker(mm.id); return; }
@@ -647,6 +653,136 @@
     sc.items.forEach(function (k, j) { g += scItem(k, spots[j][0], spots[j][1], indoor && sc.bg === 'cafe' ? .9 : 1.15, night); });
     return '<svg class="scene" viewBox="0 0 320 200" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">' + h + (indoor ? g : outside + g) + '</svg>';
   }
+
+
+  // ---------------------------------------------------------------- 부재중 전화 · 글로 보는 통화
+  //   통화 줄은 대화(chat)에 incall 표시를 달고 저장 → 채팅방엔 '📞 통화' 카드 하나로 접어서 보여 줌
+  var CALL_WAIT = 3500;                       // 통화 중엔 3.5초만 기다렸다 답
+  var call = { cid: null, shown: {}, timer: null, queue: [], playing: false };
+  function callRows(cid) { return store.chat.filter(function (r) { return r.incall === cid; }); }
+  function callEnded(cid) { return callRows(cid).some(function (r) { return r.call === 'end'; }); }
+  function durText(a, b) {
+    var s = Math.max(0, Math.round(((b ? Date.parse(b) : Date.now()) - Date.parse(a)) / 1000));
+    var m = Math.floor(s / 60); s %= 60;
+    return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+  }
+  function collapseCalls(rows) {
+    var out = [], seen = {};
+    rows.forEach(function (r) {
+      if (!r.incall) return out.push(r);
+      if (seen[r.incall]) return;
+      seen[r.incall] = 1;
+      var all = callRows(r.incall), en = all.filter(function (x) { return x.call === 'end'; })[0];
+      out.push({ id: 'call_' + r.incall, from: 'me', text: '', at: all[0].at,
+                 callLog: { cid: r.incall, start: all[0].at, end: en ? en.at : '', n: all.filter(function (x) { return x.text; }).length } });
+    });
+    return out;
+  }
+  function callCardHTML(m) {
+    if (m.callLog) {
+      var c = m.callLog, live = !c.end && ageMs(c.start) < 3 * 3600 * 1000;
+      return '<div class="callcard log" data-cid="' + esc(c.cid) + '"><i>📞</i><div><b>' + (live ? '통화 중' : '통화') + '</b><small>' +
+        (c.end ? durText(c.start, c.end) : live ? '눌러서 돌아가기' : '연결 끊김') + ' · 대화 ' + c.n + '줄</small></div></div>';
+    }
+    if (m.call === 'missed') return '<div class="callcard missed"><i>📞</i><div><b>부재중 전화</b><small>' + esc(hm(m.at)) + '</small></div><button data-redial="1">다시 걸기</button></div>';
+    if (m.call === 'vm') {
+      var w = ''; var R = seeded(m.id || 'v');
+      for (var i = 0; i < 16; i++) w += '<i style="height:' + (6 + Math.round(R() * 16)) + 'px"></i>';
+      var sec = Math.max(4, Math.min(40, Math.round((m.text || '').length / 6)));
+      return '<div class="vmcard" data-vm="1"><div class="vm-top"><span class="pl">▶</span><div class="wave">' + w + '</div><small>0:' + (sec < 10 ? '0' : '') + sec + '</small></div>' +
+        '<p class="vm-text">🎙️ ' + esc(m.text || '') + '</p></div>';
+    }
+    return '';
+  }
+  function ensureCallScreen() {
+    var el = $('#callScr'); if (el) return el;
+    el = document.createElement('div'); el.id = 'callScr'; el.className = 'callscr hide';
+    el.innerHTML = '<div class="cs-top"><div class="av cs-av"></div><h2 class="cs-name"></h2><div class="cs-tm"></div></div>' +
+      '<div class="cs-lines"></div>' +
+      '<div class="cs-input hide"><input type="text" placeholder="말하기…" enterkeyhint="send"><button class="cs-send">↑</button></div>' +
+      '<div class="cs-btns"><button class="cs-talk" aria-label="말하기">💬</button><button class="cs-end" aria-label="끊기">📞</button></div>';
+    document.body.appendChild(el);
+    $('.cs-talk', el).onclick = function () { var ip = $('.cs-input', el); ip.classList.toggle('hide'); if (!ip.classList.contains('hide')) $('input', ip).focus(); };
+    $('.cs-send', el).onclick = callSay;
+    $('input', el).addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); callSay(); } });
+    $('.cs-end', el).onclick = endCall;
+    el.addEventListener('click', function (e) { if (el.classList.contains('ended') && !e.target.closest('.cs-lines')) closeCallScreen(); });
+    return el;
+  }
+  function openCallScreen(cid, view) {
+    var el = ensureCallScreen();
+    call.cid = cid; call.view = !!view; call.shown = {}; call.queue = []; call.painted = {};
+    callRows(cid).forEach(function (r) { if (r.from === 'ai' || view) call.shown[r.id] = 1; });
+    $('.cs-name', el).textContent = aiName();
+    paintAvatar($('.cs-av', el));
+    el.classList.toggle('ended', !!view);
+    $('.cs-btns', el).classList.toggle('hide', !!view);
+    $('.cs-input', el).classList.add('hide');
+    el.classList.remove('hide');
+    clearInterval(call.timer);
+    call.timer = setInterval(paintCall, 1000);
+    paintCall();
+  }
+  function closeCallScreen() { var el = $('#callScr'); if (el) el.classList.add('hide'); clearInterval(call.timer); call.cid = null; }
+  function paintCall() {
+    var el = $('#callScr'); if (!el || !call.cid) return;
+    var rows = callRows(call.cid), st = rows[0], en = rows.filter(function (r) { return r.call === 'end'; })[0];
+    // 새로 온 캐릭터 말은 한 줄씩 차례로 (자막처럼)
+    rows.forEach(function (r) { if (r.from === 'ai' && !call.shown[r.id] && call.queue.indexOf(r.id) < 0) call.queue.push(r.id); });
+    if (call.queue.length && !call.playing) {
+      call.playing = true;
+      setTimeout(function () { call.shown[call.queue.shift()] = 1; call.playing = false; paintCall(); }, 1300);
+    }
+    var said = rows.filter(function (r) { return r.text && (r.from === 'me' || call.shown[r.id]); });
+    var hasAi = rows.some(function (r) { return r.from === 'ai'; });
+    var waiting = !en && (busyWith('chat') || call.queue.length || (call.view ? false : unanswered().some(function (r) { return r.incall === call.cid; })));
+    $('.cs-tm', el).textContent = en ? '통화 종료 · ' + durText(st.at, en.at) : !hasAi ? '연결 중…' : '통화 중 · ' + durText(st.at);
+    var box = $('.cs-lines', el), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+    call.painted = call.painted || {};
+    box.innerHTML = said.map(function (r) {
+      var fresh = !call.painted[r.id]; call.painted[r.id] = 1;
+      return '<p class="' + (r.from === 'me' ? 'me' : 'ai') + (fresh ? ' new' : '') + '">' + esc(r.text) + '</p>'; }).join('') +
+      (waiting ? '<p class="ai dim">' + (hasAi ? '말하는 중…' : '신호 가는 중… 📳') + '</p>' : '');
+    if (atEnd) box.scrollTop = box.scrollHeight;
+  }
+  async function startCall() {
+    if (call.cid && !callEnded(call.cid)) return openCallScreen(call.cid);
+    var cid = uid('c');
+    var m = { id: uid('m'), from: 'me', text: '', call: 'start', incall: cid, at: stamp() };
+    store.chat.push(m);
+    openCallScreen(cid);
+    renderChat(false);
+    try {
+      await saveChat(function (d) { if (!d.chat.some(function (x) { return x.id === m.id; })) d.chat.push(m); }, '전화 걸기');
+      runChat();
+    } catch (e) { store.chat = store.chat.filter(function (x) { return x.id !== m.id; }); closeCallScreen(); renderChat(); handleErr(e); }
+  }
+  async function callSay() {
+    var el = $('#callScr'), ip = $('.cs-input input', el), t = ip.value.trim();
+    if (!t || !call.cid) return;
+    ip.value = '';
+    var m = { id: uid('m'), from: 'me', text: t, incall: call.cid, at: stamp() };
+    store.chat.push(m); paintCall();
+    try {
+      await saveChat(function (d) { if (!d.chat.some(function (x) { return x.id === m.id; })) d.chat.push(m); }, '통화');
+      clearTimeout(sendTimer); sendTimer = setTimeout(function () { sendTimer = null; runChat(); }, CALL_WAIT);
+    } catch (e) { store.chat = store.chat.filter(function (x) { return x.id !== m.id; }); paintCall(); handleErr(e); }
+  }
+  async function endCall() {
+    var cid = call.cid; if (!cid) return closeCallScreen();
+    var m = { id: uid('m'), from: 'me', text: '', call: 'end', incall: cid, at: stamp() };
+    store.chat.push(m);
+    closeCallScreen(); renderChat(false);
+    toast('📞 통화 종료 · ' + durText(callRows(cid)[0].at, m.at));
+    try { await saveChat(function (d) { if (!d.chat.some(function (x) { return x.id === m.id; })) d.chat.push(m); }, '전화 끊기'); }
+    catch (e) { handleErr(e); }
+  }
+  (function addCallButton() {                 // 헤더에 📞 (옛 index.html 이 캐시에 있어도 되게 코드로 추가)
+    if ($('#btnCall') || !$('#btnSearch')) return;
+    var b = document.createElement('button'); b.className = 'ico'; b.id = 'btnCall'; b.setAttribute('aria-label', '전화 걸기'); b.textContent = '📞';
+    $('#btnSearch').insertAdjacentElement('beforebegin', b);
+    b.onclick = function () { if (cfg.call_on === false) return toast('설정에서 전화를 켜 주세요'); startCall(); };
+  })();
 
   // ---------------------------------------------------------------- 가챠 (포인트 · 뽑기 · 도감)
   //   전부 data/chat.json 의 gacha 칸에 (암호화돼서) 저장. AI 는 카드를 보여 줄 때만 부름.
@@ -1012,7 +1148,7 @@
   function setPath(o, p, v) { var ks = p.split('.'), last = ks.pop(); ks.forEach(function (k) { if (typeof o[k] !== 'object' || o[k] === null) o[k] = {}; o = o[k]; }); o[last] = v; }
   var FIELDS = ['ai_name', 'user_name', 'timezone', 'ai_photo', 'prompt.character', 'prompt.user', 'prompt.examples', 'prompt.rules', 'prompt.chat', 'prompt.letter', 'prompt.reply', 'prompt.photo',
     'models.main', 'models.light', 'think.chat', 'think.letter', 'temperature', 'max_bubbles', 'one_sentence', 'max_chat_replies_per_day', 'max_letter_replies',
-    'memory_every', 'memory_chars', 'history', 'history_days', 'nudge_on', 'nudge_hours', 'nudge_per_day', 'push_replies', 'react_on', 'sticker_on', 'anniv_start', 'bday_user', 'bday_ai', 'memo_on', 'gacha_ai_on', 'mood_on', 'status_on', 'photo_diary_on'];
+    'memory_every', 'memory_chars', 'history', 'history_days', 'nudge_on', 'nudge_hours', 'nudge_per_day', 'push_replies', 'react_on', 'sticker_on', 'anniv_start', 'bday_user', 'bday_ai', 'memo_on', 'gacha_ai_on', 'mood_on', 'status_on', 'photo_diary_on', 'call_on'];
   function changed() { return FIELDS.filter(function (p) { return JSON.stringify(getPath(draft, p)) !== JSON.stringify(getPath(orig, p)); }); }
   function settingsDirty() { return !!(orig && draft && changed().length); }
   function markDirty() { $('#saveBar').classList.toggle('hide', !settingsDirty()); }
@@ -1064,6 +1200,7 @@
       '<label class="toggle"><span>캐릭터가 가끔 비밀 메모 남기기</span><input type="checkbox" class="sw" data-p="memo_on"' + (draft.memo_on ? ' checked' : '') + '></label>' +
       '<label class="toggle"><span>화면 위에 캐릭터 기분 보이기</span><input type="checkbox" class="sw" data-p="mood_on"' + (draft.mood_on ? ' checked' : '') + '></label>' +
       '<label class="toggle"><span>캐릭터가 가끔 상태 메시지 바꾸기</span><input type="checkbox" class="sw" data-p="status_on"' + (draft.status_on ? ' checked' : '') + '></label>' +
+      '<label class="toggle"><span>선톡 대신 가끔 부재중 전화 · 음성 메시지 (📞 통화도)</span><input type="checkbox" class="sw" data-p="call_on"' + (draft.call_on ? ' checked' : '') + '></label>' +
       '<label class="toggle"><span>선톡 때 가끔 사진 일기 보내기</span><input type="checkbox" class="sw" data-p="photo_diary_on"' + (draft.photo_diary_on ? ' checked' : '') + '></label>' +
       '<label class="toggle"><span>캐릭터도 가끔 가챠 뽑기 (자랑하거나 선물)</span><input type="checkbox" class="sw" data-p="gacha_ai_on"' + (draft.gacha_ai_on ? ' checked' : '') + '></label>' +
       '<label class="toggle"><span>캐릭터가 가끔 이모티콘 보내기</span><input type="checkbox" class="sw" data-p="sticker_on"' + (draft.sticker_on ? ' checked' : '') + '></label>' +

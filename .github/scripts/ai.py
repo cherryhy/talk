@@ -177,7 +177,8 @@ DEFAULTS = {
     'gacha_ai_on': True,
     'mood_on': True,           # 답장마다 캐릭터 기분 (화면 위에 표시)
     'status_on': True,         # 가끔 프로필 상태 메시지 바꾸기
-    'photo_diary_on': True,    # 선톡 때 가끔 '지금 여기' 사진 일기       # AI도 가끔(답장 5번에 1번쯤) 가챠를 뽑아 자랑하거나 선물
+    'photo_diary_on': True,
+    'call_on': True,           # 선톡 대신 가끔 부재중 전화 + 음성 메시지    # 선톡 때 가끔 '지금 여기' 사진 일기       # AI도 가끔(답장 5번에 1번쯤) 가챠를 뽑아 자랑하거나 선물
     'anniv_start': '',         # 사귄 날 YYYY-MM-DD (그날이 1일)
     'bday_user': '',           # 내 생일 MM-DD
     'bday_ai': '',             # AI 생일 MM-DD
@@ -346,7 +347,7 @@ def load_store():
     view = []                       # AI 에게 보여 줄 땐 OOC 를 뺀 대화 (지시만 있던 메시지는 없는 걸로)
     for r in s['chat']:
         t = re.sub(r'[ \t]{2,}', ' ', OOC_RE.sub(' ', str(r.get('text') or ''))).strip()
-        if r.get('from') == 'me' and not t and not r.get('img') and not r.get('sticker') and not r.get('card'):
+        if r.get('from') == 'me' and not t and not r.get('img') and not r.get('sticker') and not r.get('card') and not r.get('call'):
             continue
         view.append(dict(r, text=t))
     s['view'] = view
@@ -381,6 +382,16 @@ def history(store, cfg, n=None, days=None):
             if c.get('handed'):
                 return t + f"(갖고 있던 {c.get('e', '')} '{c.get('name', '')}'을(를) 달라고 해서 줌)"
             return t + f"(가챠를 뽑았는데 [{c.get('r', '')}] {c.get('e', '')} '{c.get('name', '')}'이(가) 나옴 → {'선물로 줌' if c.get('gift') else '자기가 가짐'})"
+        if r.get('call') == 'missed':
+            return t + fix_josa(f"(전화를 걸었는데 {C(cfg, 'user_name')}이(가) 안 받음)")
+        if r.get('call') == 'vm':
+            return t + f"(음성 메시지를 남김: {r.get('text') or ''})"
+        if r.get('call') == 'start':
+            return t + '(전화를 걺 — 통화 시작)'
+        if r.get('call') == 'end':
+            return t + '(전화를 끊음 — 통화 끝)'
+        if r.get('incall'):
+            return t + '[통화 중 말] ' + (r.get('text') or '')
         if r.get('card'):
             c = r['card']
             return t + f"(가챠에서 뽑은 [{c.get('r', '')}] {c.get('e', '')} '{c.get('name', '')}'을(를) 보여 줌 — {c.get('desc', '')}) {r.get('text') or ''}".rstrip()
@@ -475,7 +486,9 @@ STATUS_RE = _line(r'상태(?:[ \t]*메시지)?')
 MOOD_CHOICES = '😊 기분 좋음 / 🥰 설렘 / 😌 평온 / 😴 졸림 / 🥺 보고 싶음 / 😤 삐짐 / 😢 서운 / 😳 부끄 / 🙄 귀찮음 / 😏 장난기 / 🔥 신남 / 😰 걱정'
 STATUS_EVERY = 6                # 답장 몇 번에 한 번쯤 상태 메시지를 바꿀지
 PHOTO_NUDGE = 0.4               # 선톡이 사진 일기일 확률
-PHOTO_CHAT_EVERY = 8            # 평소 답장 몇 번에 한 번쯤 사진을 같이 보낼지
+PHOTO_CHAT_EVERY = 8
+CALL_NUDGE = 0.3                # 선톡이 부재중 전화일 확률
+VM_RE = _line(r'음성[ \t]*메시지')            # 평소 답장 몇 번에 한 번쯤 사진을 같이 보낼지
 PHOTO_IN = re.compile(r'^\(\s*사진\s*[:：]\s*([^()]+?)\s*\)$')
 PHOTO_DETAIL = ("- 사진을 보낼 때는 설명에 장소, 시간대, 날씨, 사진에 보이는 것을 구체적으로 넣어. 이 설명으로 그림이 그려져 "
                 "(예: (사진: 눈 덮인 그린델발트 목장, 아침, 양 두 마리랑 누워 있는 게으른 젖소)).")
@@ -583,7 +596,7 @@ def new_photos(store, pending):
 
 def make_chat(store, cfg):
     upto = store.get('answered_upto') or ''
-    pending = [r for r in store['view'] if r['from'] == 'me' and r['at'] > upto]
+    pending = [r for r in store['view'] if r['from'] == 'me' and r['at'] > upto and r.get('call') != 'end']
     if not pending:
         print('답할 메시지가 없어요.')
         return None
@@ -593,6 +606,11 @@ def make_chat(store, cfg):
     if today >= int(C(cfg, 'max_chat_replies_per_day')):
         print('오늘 답장 한도를 넘었어요.')
         return None
+    cid = pending[-1].get('incall')
+    if cid:
+        ended = any(r.get('incall') == cid and r.get('call') == 'end' for r in store['chat'])
+        if not ended:
+            return make_call(store, cfg, pending, cid, t, day)
     imgs = new_photos(store, {r['id'] for r in pending})
     u = C(cfg, 'user_name')
     prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}{today_note(cfg, day)}. {u}이(가) 메시지를 보냈어. 이어서 답장해.\n\n") +
@@ -806,6 +824,7 @@ def make_nudge(store, cfg):
         return None
     u = C(cfg, 'user_name')
     mine_last = store['chat'][-1]['from'] == 'ai'
+    pf = random.random() < PHOTO_NUDGE
     prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}{today_note(cfg, day)}. {u}와(과) 마지막으로 메시지를 주고받은 지 {int(quiet_h)}시간쯤 지났고, "
                        f"{u}은(는) 아직 아무 말이 없어. 네가 먼저 메신저로 연락해.\n") +
               ("- 마지막 메시지가 네 쪽이었어. 답이 없었던 걸 너답게 자연스럽게 의식해도 좋아.\n" if mine_last else '') +
@@ -815,7 +834,11 @@ def make_nudge(store, cfg):
               f"# 쓰는 법\n{names(cfg, P(cfg, 'chat', '짧은 말풍선 1~3개. 메신저처럼 자연스럽게.'))}\n"
               f"- 말풍선마다 줄을 바꿔. 메시지 본문만, 최대 {min(3, int(C(cfg, 'max_bubbles')))}줄.\n"
               f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}" + sticker_rule(cfg) +
-              extra_rules(cfg, store, u, 0.5, photo_force=random.random() < PHOTO_NUDGE))
+              extra_rules(cfg, store, u, 0.5, photo_force=pf))
+    calling = C(cfg, 'call_on') and not pf and random.random() < CALL_NUDGE
+    if calling:
+        prompt += fix_josa(f"\n- 이번엔 메시지 대신 {u}에게 전화를 걸었는데 {u}이(가) 안 받았어. 맨 첫 줄에 `음성메시지: (음성 사서함에 남긴 말, 실제로 말하듯이 1~3문장)`을 쓰고, "
+                           f"그다음 줄부터는 전화를 안 받아서 남기는 톡 1~2개. 사진은 보내지 마.")
     try:
         text, model = gemini(models(cfg, 'light'), system_prompt(cfg), prompt,
                              temperature=float(C(cfg, 'temperature')), think_level=think(cfg, 'chat'))
@@ -824,11 +847,49 @@ def make_nudge(store, cfg):
         return None
     at = stamp()
     text, ex = take_extras(text, at)
+    vm = [x.strip() for x in VM_RE.findall(text or '') if x.strip()] if calling else []
+    text = VM_RE.sub('', text or '').strip()
     rows = to_rows(bubbles(cfg, text), at, model, nudge=True)[:4]
-    patch = dict(ex, chat=rows, push={'title': C(cfg, 'ai_name'), 'body': clip(preview(rows), 90), 'tag': 'nudge'})
+    if calling:
+        rows = [r for r in rows if not PHOTO.fullmatch(r.get('text') or '')]
+        head = [{'id': new_id('a'), 'from': 'ai', 'text': '', 'call': 'missed', 'at': at, 'model': model, 'nudge': True}]
+        if vm:
+            head.append({'id': new_id('a'), 'from': 'ai', 'text': clip(' '.join(vm), 300), 'call': 'vm', 'at': at, 'model': model, 'nudge': True})
+        rows = head + rows[:2]
+    patch = dict(ex, chat=rows, push={'title': C(cfg, 'ai_name'), 'body': '📞 부재중 전화' + (' · 🎙️ 음성 메시지' if vm else '') if calling else clip(preview(rows), 90), 'tag': 'nudge'})
     if photo_rows(rows):
         patch['photos'] = photo_rows(rows)
     return patch
+
+
+def make_call(store, cfg, pending, cid, t, day):
+    """글로 보는 통화: 짧게, 말하듯이. 줄마다 incall 표시."""
+    u = C(cfg, 'user_name')
+    first = any(r.get('call') == 'start' for r in pending)
+    prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}{today_note(cfg, day)}. ") +
+              (fix_josa(f"{u}이(가) 방금 너한테 전화를 걸었어. 네가 받았어. 먼저 말을 꺼내.\n\n") if first else
+               fix_josa(f"{u}와(과) 전화 통화 중이야. {u}이(가) 방금 한 말에 이어서 말해.\n\n")) +
+              f"# 기억\n{memory(store)}\n\n"
+              f"# 대화 (마지막이 방금 한 말)\n{history(store, cfg)}\n\n"
+              "# 쓰는 법 (전화 통화)\n"
+              "- 문자가 아니라 전화로 말하는 거야. 실제로 소리 내어 말하듯이, 자연스러운 구어체로.\n"
+              "- 한 번에 1~3문장. 한 줄에 한 문장씩 줄을 바꿔. 길게 연설하지 마.\n"
+              "- 이모티콘, 사진, 이모지, 괄호 속 행동 묘사는 쓰지 마. 숨소리나 웃음은 '하.' '…' 처럼 말로만.\n"
+              f"- 상대 목소리나 주변 소리(바람, 눈, 사람들 소리)에 반응해도 좋아. {u}이(가) 끊자고 하면 너답게 아쉬워하며 인사해.")
+    if C(cfg, 'mood_on'):
+        prompt += f"\n- 맨 마지막 줄에 지금 네 기분을 `기분: (이모지 하나) (두세 글자)`로 써. (예: {MOOD_CHOICES})"
+    text, model = gemini(models(cfg, 'light'), system_prompt(cfg), prompt, temperature=float(C(cfg, 'temperature')),
+                         think_level=think(cfg, 'chat'))
+    at = stamp()
+    text = MEMO.sub('', GACHA_RE.sub('', GIVE_RE.sub('', text or '')))
+    m = REACT.match(text)
+    if m:
+        text = text[m.end():]
+    text, ex = take_extras(text, at)
+    ex.pop('status', None)
+    lines = [re.sub(r'\(사진\s*[:：][^)]*\)', '', b).strip() for b in bubbles(cfg, text)]
+    rows = [r for r in to_rows([x for x in lines if x], at, model, incall=cid) if not r.get('sticker')][:4]
+    return dict(ex, chat=rows, answered_upto=max(r['at'] for r in pending))
 
 
 # ---------------------------------------------------------------- 폰 알림 (웹 푸시)
