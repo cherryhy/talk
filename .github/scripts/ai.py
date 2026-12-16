@@ -263,7 +263,7 @@ def api_keys():
     return out
 
 
-def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_level='high', images=None, timeout=180):
+def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_level='high', images=None, timeout=180, _again=False):
     """위 모델부터 써 봄. 한도(429)면 다음 키, 모델 이름이 틀렸거나(404) 막히면 다음 모델"""
     if os.environ.get('AI_MOCK'):       # 테스트용: 실제 호출 없이
         return os.environ['AI_MOCK'], 'mock'
@@ -335,6 +335,10 @@ def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_
                     print(f'[느림/실패] {model} · {type(e).__name__} → 다음 모델')
                     skip = True
                     break
+    if not _again and any(' 503' in e or 'Timeout' in e for e in errors):      # 구글이 붐비는 중 → 30초 쉬고 한 바퀴 더
+        print('[붐빔] 모델들이 다 바빠서 30초 뒤에 한 번 더 해 볼게요')
+        time.sleep(30)
+        return gemini(model_list, system, prompt, max_tokens, temperature, think_level, images, timeout, _again=True)
     sys.exit('AI 호출 실패\n' + '\n'.join(errors))
 
 
