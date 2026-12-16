@@ -711,7 +711,7 @@
   }
   function openCallScreen(cid, view) {
     var el = ensureCallScreen();
-    call.cid = cid; call.view = !!view; call.shown = {}; call.queue = []; call.painted = {};
+    call.cid = cid; call.view = !!view; call.shown = {}; call.queue = []; call.painted = {}; call.failed = false;
     call.linked = !!view || callRows(cid).some(function (r) { return r.from === 'ai'; }); call.linkAt = 0;
     callRows(cid).forEach(function (r) { if (r.from === 'ai' || view) call.shown[r.id] = 1; });
     $('.cs-name', el).textContent = aiName();
@@ -735,7 +735,7 @@
       setTimeout(paintCall, 1700);
     }
     var linking = call.linkAt && Date.now() - call.linkAt < 1600;
-    el.classList.toggle('ringing', !hasAi && !en && !call.view);
+    el.classList.toggle('ringing', !hasAi && !en && !call.view && !call.failed);
     el.classList.toggle('linking', !!linking);
     // 새로 온 캐릭터 말은 한 줄씩 차례로 (자막처럼)
     rows.forEach(function (r) { if (r.from === 'ai' && !call.shown[r.id] && call.queue.indexOf(r.id) < 0) call.queue.push(r.id); });
@@ -746,7 +746,7 @@
     var said = rows.filter(function (r) { return r.text && (r.from === 'me' || call.shown[r.id]); });
     var waiting = !en && (busyWith('chat') || call.queue.length || (call.view ? false : unanswered().some(function (r) { return r.incall === call.cid; })));
     var aiFirst = rows.filter(function (r) { return r.from === 'ai'; })[0];
-    $('.cs-tm', el).textContent = en ? '통화 종료 · ' + durText(st.at, en.at) : !hasAi ? '신호 가는 중' + '...'.slice(0, Math.floor(Date.now() / 700) % 4) : linking ? '통화 연결됨' : '통화 중 · ' + durText(call.linkAt ? new Date(call.linkAt).toISOString() : aiFirst.at);
+    $('.cs-tm', el).textContent = en ? '통화 종료 · ' + durText(st.at, en.at) : !hasAi ? (call.failed ? '연결 실패 · 끊고 다시 걸어 주세요' : '신호 가는 중' + '...'.slice(0, Math.floor(Date.now() / 700) % 4) + (ageMs(st.at) > 70000 ? ' (조금 오래 걸려요)' : '')) : linking ? '통화 연결됨' : '통화 중 · ' + durText(call.linkAt ? new Date(call.linkAt).toISOString() : aiFirst.at);
     var box = $('.cs-lines', el), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
     call.painted = call.painted || {};
     box.innerHTML = said.map(function (r) {
@@ -987,6 +987,7 @@
     if (!unanswered().length) return;
     renderChat();
     var r = await requestAI('chat');
+    if (r !== 'success' && call && call.cid) { call.failed = true; paintCall(); }
     if (r !== 'success') toast(r === 'timeout' ? '답장이 너무 오래 걸려요. GitHub → Actions → ai 기록을 확인해 주세요' : '답장을 못 받았어요. GitHub → Actions → ai 기록을 확인해 주세요', 4500);
     else if (unanswered().length) runChat();     // 실행 중에 또 보낸 메시지가 있으면 한 번 더 (again)
   }

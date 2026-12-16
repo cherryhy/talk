@@ -263,7 +263,7 @@ def api_keys():
     return out
 
 
-def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_level='high', images=None):
+def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_level='high', images=None, timeout=180):
     """위 모델부터 써 봄. 한도(429)면 다음 키, 모델 이름이 틀렸거나(404) 막히면 다음 모델"""
     if os.environ.get('AI_MOCK'):       # 테스트용: 실제 호출 없이
         return os.environ['AI_MOCK'], 'mock'
@@ -291,7 +291,7 @@ def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_
                     data=json.dumps(body).encode(), method='POST',
                     headers={'Content-Type': 'application/json', 'x-goog-api-key': key})
                 try:
-                    with urllib.request.urlopen(req, timeout=180) as r:
+                    with urllib.request.urlopen(req, timeout=timeout) as r:
                         data = json.load(r)
                     cand = (data.get('candidates') or [{}])[0]
                     text = ''.join(p.get('text', '') for p in (cand.get('content') or {}).get('parts') or [] if not p.get('thought')).strip()
@@ -332,6 +332,8 @@ def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_
                     break
                 except Exception as e:
                     errors.append(f'{model} · {name}: {type(e).__name__}')
+                    print(f'[느림/실패] {model} · {type(e).__name__} → 다음 모델')
+                    skip = True
                     break
     sys.exit('AI 호출 실패\n' + '\n'.join(errors))
 
@@ -658,7 +660,7 @@ def make_chat(store, cfg):
         if any(c.get('r') == 'SSR' for c in cards):
             prompt += fix_josa(" 특히 SSR 카드는 아주 드물게 나오는 특별 카드야. 카드 설명의 주제로, 평소보다 진심이 담긴 특별한 말을 해 줘 (평소엔 잘 안 하는 말이면 더 좋아).")
     text, model = gemini(models(cfg, 'light'), system_prompt(cfg), prompt, temperature=float(C(cfg, 'temperature')),
-                         think_level=think(cfg, 'chat'), images=imgs)
+                         think_level=think(cfg, 'chat'), images=imgs, timeout=100)
     at = stamp()
     emoji = None
     m = REACT.match(text or '')
@@ -879,7 +881,7 @@ def make_call(store, cfg, pending, cid, t, day):
     if C(cfg, 'mood_on'):
         prompt += f"\n- 맨 마지막 줄에 지금 네 기분을 `기분: (이모지 하나) (두세 글자)`로 써. (예: {MOOD_CHOICES})"
     text, model = gemini(models(cfg, 'light'), system_prompt(cfg), prompt, temperature=float(C(cfg, 'temperature')),
-                         think_level=think(cfg, 'chat'))
+                         think_level='low', max_tokens=2048, timeout=45)      # 통화는 빨리: 생각 짧게, 45초 넘으면 다음 모델
     at = stamp()
     text = MEMO.sub('', GACHA_RE.sub('', GIVE_RE.sub('', text or '')))
     m = REACT.match(text)
