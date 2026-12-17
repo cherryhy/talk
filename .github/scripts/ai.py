@@ -397,7 +397,7 @@ def history(store, cfg, n=None, days=None):
         if r.get('call') == 'end':
             return t + '(전화를 끊음 — 통화 끝)'
         if r.get('incall'):
-            return t + '[통화 중 말] ' + (r.get('text') or '')
+            return t + ('[통화 너머 소리] ' if r.get('sfx') else '[통화 중 말] ') + (r.get('text') or '')
         if r.get('card'):
             c = r['card']
             return t + f"(가챠에서 뽑은 [{c.get('r', '')}] {c.get('e', '')} '{c.get('name', '')}'을(를) 보여 줌 — {c.get('desc', '')}) {r.get('text') or ''}".rstrip()
@@ -494,7 +494,8 @@ STATUS_EVERY = 6                # 답장 몇 번에 한 번쯤 상태 메시지�
 PHOTO_NUDGE = 0.4               # 선톡이 사진 일기일 확률
 PHOTO_CHAT_EVERY = 8
 CALL_NUDGE = 0.3                # 선톡이 부재중 전화일 확률
-VM_RE = _line(r'음성[ \t]*메시지')            # 평소 답장 몇 번에 한 번쯤 사진을 같이 보낼지
+VM_RE = _line(r'음성[ \t]*메시지')
+MOODISH = re.compile(r'[\U0001F300-\U0001FAFF\u2600-\u27BF\uFE0F\u200D]{1,4}\s*[가-힣]{1,4}(?:\s[가-힣]{1,4})?')     # '😊 기분 좋음' 같은 기분 표시만 덩그러니 있는 줄            # 평소 답장 몇 번에 한 번쯤 사진을 같이 보낼지
 PHOTO_IN = re.compile(r'^\(\s*사진\s*[:：]\s*([^()]+?)\s*\)$')
 PHOTO_DETAIL = ("- 사진을 보낼 때는 설명에 장소, 시간대, 날씨, 사진에 보이는 것을 구체적으로 넣어. 이 설명으로 그림이 그려져 "
                 "(예: (사진: 눈 덮인 그린델발트 목장, 아침, 양 두 마리랑 누워 있는 게으른 젖소)).")
@@ -880,10 +881,10 @@ def make_call(store, cfg, pending, cid, t, day):
               "# 쓰는 법 (전화 통화)\n"
               "- 문자가 아니라 전화로 말하는 거야. 실제로 소리 내어 말하듯이, 자연스러운 구어체로.\n"
               "- 한 번에 1~3문장. 한 줄에 한 문장씩 줄을 바꿔. 길게 연설하지 마.\n"
-              "- 이모티콘, 사진, 이모지, 괄호 속 행동 묘사는 쓰지 마. 숨소리나 웃음은 '하.' '…' 처럼 말로만.\n"
+              "- 이모티콘, 사진, 이모지는 쓰지 마. 기분 표시 줄도 쓰지 마.\n"
+              "- 가끔(한 번에 0~2개) 전화 너머로 들리는 목소리 톤이나 소리를 괄호 한 줄로 따로 써. 듣는 사람 입장의 짧은 묘사로, 마침표로 끝내 "
+              "(예: (기분이 좋아 보이는 목소리다.) (부스럭 소리가 난다.) (작게 웃는 소리가 들린다.) (멀리서 바람 소리가 난다.)). 매번 쓰진 말고 어울릴 때만.\n"
               f"- 상대 목소리나 주변 소리(바람, 눈, 사람들 소리)에 반응해도 좋아. {u}이(가) 끊자고 하면 너답게 아쉬워하며 인사해.")
-    if C(cfg, 'mood_on'):
-        prompt += f"\n- 맨 마지막 줄에 지금 네 기분을 `기분: (이모지 하나) (두세 글자)`로 써. (예: {MOOD_CHOICES})"
     text, model = gemini(models(cfg, 'light'), system_prompt(cfg), prompt, temperature=float(C(cfg, 'temperature')),
                          think_level='low', max_tokens=2048, timeout=45)      # 통화는 빨리: 생각 짧게, 45초 넘으면 다음 모델
     at = stamp()
@@ -891,11 +892,24 @@ def make_call(store, cfg, pending, cid, t, day):
     m = REACT.match(text)
     if m:
         text = text[m.end():]
-    text, ex = take_extras(text, at)
+    text, ex = take_extras(text, at)                 # 혹시 쓴 기분/상태 줄은 떼어 냄 (통화 화면엔 안 보임)
     ex.pop('status', None)
-    lines = [re.sub(r'\(사진\s*[:：][^)]*\)', '', b).strip() for b in bubbles(cfg, text)]
-    rows = [r for r in to_rows([x for x in lines if x], at, model, incall=cid) if not r.get('sticker')][:4]
-    return dict(ex, chat=rows, answered_upto=max(r['at'] for r in pending))
+    text = STK_RE.sub('', text)
+    name = re.escape(C(cfg, 'ai_name'))
+    rows = []
+    for l in re.split(r'\n+', text):
+        l = re.sub(rf'^{name}\s*[:：]\s*', '', l.strip()).strip().strip('"“”').strip()
+        l = re.sub(r'\*([^*\n]+)\*', r'(\1)', l)                      # *한숨* → (한숨)
+        if not l or MOODISH.fullmatch(l):
+            continue
+        for part in re.split(r'(\([^()\n]{1,60}\))', l):
+            part = part.strip()
+            if not part or re.match(r'\(\s*사진', part):
+                continue
+            sfx = part.startswith('(') and part.endswith(')')
+            t = (part[1:-1].strip().rstrip('.') + '.') if sfx else part
+            rows.append({'id': new_id('a'), 'from': 'ai', 'text': t, 'at': at, 'model': model, 'incall': cid, **({'sfx': True} if sfx else {})})
+    return dict(ex, chat=rows[:6], answered_upto=max(r['at'] for r in pending))
 
 
 # ---------------------------------------------------------------- 폰 알림 (웹 푸시)

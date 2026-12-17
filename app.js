@@ -751,7 +751,7 @@
     call.painted = call.painted || {};
     box.innerHTML = said.map(function (r) {
       var fresh = !call.painted[r.id]; call.painted[r.id] = 1;
-      return '<p class="' + (r.from === 'me' ? 'me' : 'ai') + (fresh ? ' new' : '') + '">' + esc(r.text) + '</p>'; }).join('') +
+      return '<p class="' + (r.from === 'me' ? 'me' : r.sfx ? 'sfx' : 'ai') + (fresh ? ' new' : '') + '">' + esc(r.sfx ? '(' + r.text + ')' : r.text) + '</p>'; }).join('') +
       (waiting && hasAi && !linking ? '<p class="ai dim">말하는 중…</p>' : '');
     if (atEnd) box.scrollTop = box.scrollHeight;
   }
