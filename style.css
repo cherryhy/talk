@@ -452,3 +452,6 @@ body.skinned .msg.me .bub .deco::before { right: auto; left: -1px; }
 .callscr.linking .cs-tm::before { content: "✓ "; }
 
 .cs-lines p.sfx { align-self: center; background: none; padding: 2px 10px; font-size: 13px; font-style: italic; opacity: .65; text-align: center; max-width: 92%; }
+
+/* 말풍선 크기: 세가(D안 콤팩트)와 똑같이 */
+.bub { padding: 6px 12px; line-height: 1.35; }
