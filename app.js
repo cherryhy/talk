@@ -657,7 +657,9 @@
 
   // ---------------------------------------------------------------- 부재중 전화 · 글로 보는 통화
   //   통화 줄은 대화(chat)에 incall 표시를 달고 저장 → 채팅방엔 '📞 통화' 카드 하나로 접어서 보여 줌
-  var CALL_WAIT = 3500;                       // 통화 중엔 3.5초만 기다렸다 답
+  var CALL_WAIT = 3500;
+  var MOODISH = /^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F\u200D]{1,4}\s*[가-힣]{1,4}(\s[가-힣]{1,4})?$/u;   // 예전 통화에 섞여 들어간 '😊 기분 좋음' 줄은 숨김
+  function callSaid(r) { return r.text && !(r.from === 'ai' && !r.sfx && MOODISH.test(r.text.trim())); }                       // 통화 중엔 3.5초만 기다렸다 답
   var call = { cid: null, shown: {}, timer: null, queue: [], playing: false };
   function callRows(cid) { return store.chat.filter(function (r) { return r.incall === cid; }); }
   function callEnded(cid) { return callRows(cid).some(function (r) { return r.call === 'end'; }); }
@@ -674,7 +676,7 @@
       seen[r.incall] = 1;
       var all = callRows(r.incall), en = all.filter(function (x) { return x.call === 'end'; })[0];
       out.push({ id: 'call_' + r.incall, from: 'me', text: '', at: all[0].at,
-                 callLog: { cid: r.incall, start: all[0].at, end: en ? en.at : '', n: all.filter(function (x) { return x.text; }).length } });
+                 callLog: { cid: r.incall, start: all[0].at, end: en ? en.at : '', n: all.filter(callSaid).length } });
     });
     return out;
   }
@@ -743,7 +745,7 @@
       call.playing = true;
       setTimeout(function () { call.shown[call.queue.shift()] = 1; call.playing = false; paintCall(); }, 1300);
     }
-    var said = rows.filter(function (r) { return r.text && (r.from === 'me' || call.shown[r.id]); });
+    var said = rows.filter(function (r) { return callSaid(r) && (r.from === 'me' || call.shown[r.id]); });
     var waiting = !en && (busyWith('chat') || call.queue.length || (call.view ? false : unanswered().some(function (r) { return r.incall === call.cid; })));
     var aiFirst = rows.filter(function (r) { return r.from === 'ai'; })[0];
     $('.cs-tm', el).textContent = en ? '통화 종료 · ' + durText(st.at, en.at) : !hasAi ? (call.failed ? '연결 실패 · 끊고 다시 걸어 주세요' : '신호 가는 중' + '...'.slice(0, Math.floor(Date.now() / 700) % 4) + (ageMs(st.at) > 70000 ? ' (조금 오래 걸려요)' : '')) : linking ? '통화 연결됨' : '통화 중 · ' + durText(call.linkAt ? new Date(call.linkAt).toISOString() : aiFirst.at);
