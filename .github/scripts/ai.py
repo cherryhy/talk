@@ -651,7 +651,7 @@ def make_chat(store, cfg):
     by_id = {it['id']: it for it in GACHA_ITEMS}
     coll = {k: v for k, v in coll.items() if k in by_id}
     if coll:
-        prompt += fix_josa("\n- 네가 가챠로 뽑아서 갖고 있는 것: " + ' / '.join(f"{k} = {by_id[k]['e']} {by_id[k]['name']}" + (f' ×{v}' if v > 1 else '') for k, v in coll.items()) +
+        prompt += fix_josa("\n- 네가 가챠로 뽑아서 갖고 있는 것: " + ' / '.join(f"{k} = {by_id[k].get('e', '🧸')} {by_id[k]['name']}" + (f' ×{v}' if v > 1 else '') for k, v in coll.items()) +
                            f". {u}이(가) 이 중에 뭘 달라고 조르거나 갖고 싶어 하면, 네 성격대로 반응하고(투덜대거나 놀려도 되지만 결국 주는 경우가 많아) 줄 거면 맨 마지막 줄에 `선물: 아이디`를 써. 안 줄 거면 그 줄은 쓰지 마.")
     if imgs:
         prompt += fix_josa(f'\n- {u}이(가) 사진을 보냈어 (첨부). 사진을 직접 보고 그 내용에 맞게 반응해.')
