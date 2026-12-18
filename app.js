@@ -668,9 +668,15 @@
     var m = Math.floor(s / 60); s %= 60;
     return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
   }
+  var REACT_TXT = /^\s*[\[(`*]*\s*반응\s*[:：]\s*(\S{1,8}?)\s*[\])`*]*\s*$/;   // 예전에 말풍선으로 와 버린 [반응: 😳] → 내 메시지 반응으로
   function collapseCalls(rows) {
     var out = [], seen = {};
     rows.forEach(function (r) {
+      var rm = r.from === 'ai' && !r.call && REACT_TXT.exec(r.text || '');
+      if (rm) {
+        for (var k = out.length - 1; k >= 0; k--) if (out[k].from === 'me') { if (!out[k].react_ai) out[k] = Object.assign({}, out[k], { react_ai: rm[1] }); break; }
+        return;
+      }
       if (!r.incall) return out.push(r);
       if (seen[r.incall]) return;
       seen[r.incall] = 1;

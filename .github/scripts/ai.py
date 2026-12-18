@@ -408,7 +408,7 @@ def history(store, cfg, n=None, days=None):
         if not e:
             return ''
         by = C(cfg, 'ai_name') if r['from'] == 'me' else C(cfg, 'user_name')
-        return f' [{by}의 반응 {e}]'
+        return f'  ← {by}이(가) 이 메시지에 {e} 반응을 남김'.replace(f'{by}이(가)', fix_josa(f'{by}이(가)'))
     return '\n'.join(line(r) + react(r) for r in rows)
 
 
@@ -482,7 +482,7 @@ def preview(rows):
         if r.get('text') and not PHOTO.fullmatch(r['text']):
             return r['text']
     return '이모티콘을 보냈어요' if any(r.get('sticker') for r in rows) else '사진을 보냈어요'
-REACT = re.compile(r'\s*`?\s*반응\s*[:：]\s*(\S{1,8}?)\s*`?\s*(?:\n|$)')
+REACT = re.compile(r'^[ \t]*[`*_\[(]*[ \t]*반응[ \t]*[`*_\])]*[ \t]*[:：][ \t]*(\S{1,8}?)[ \t]*[`*_\])]*[ \t]*$', re.M)   # 어느 줄에 있든, [반응: 😳] 처럼 괄호를 쳐도
 MEMO = re.compile(r'^[ \t]*[`*_\[(]*[ \t]*(?:비밀[ \t]*)?메모[ \t]*[`*_\])]*[ \t]*[:：][ \t]*[`*_]*[ \t]*(.+?)[ \t]*[`*_\])]*[ \t]*$', re.M)
 MEMO_EVERY = 5
 def _line(key):
@@ -668,11 +668,10 @@ def make_chat(store, cfg):
                          think_level=think(cfg, 'chat'), images=imgs, timeout=100)
     at = stamp()
     emoji = None
-    m = REACT.match(text or '')
-    if m:
-        text = text[m.end():]
-        if not re.search(r'[0-9A-Za-z가-힣ㄱ-ㅎ]', m.group(1)):
-            emoji = m.group(1)
+    m = REACT.search(text or '')
+    if m and not re.search(r'[0-9A-Za-z가-힣ㄱ-ㅎ]', m.group(1)):
+        emoji = m.group(1)
+    text = REACT.sub('', text or '').strip()
     handed = [x.strip() for x in GIVE_RE.findall(text or '')]
     text = GIVE_RE.sub('', text or '')
     gives = GACHA_RE.findall(text or '')
@@ -889,9 +888,7 @@ def make_call(store, cfg, pending, cid, t, day):
                          think_level='low', max_tokens=2048, timeout=45)      # 통화는 빨리: 생각 짧게, 45초 넘으면 다음 모델
     at = stamp()
     text = MEMO.sub('', GACHA_RE.sub('', GIVE_RE.sub('', text or '')))
-    m = REACT.match(text)
-    if m:
-        text = text[m.end():]
+    text = REACT.sub('', text)
     text, ex = take_extras(text, at)                 # 혹시 쓴 기분/상태 줄은 떼어 냄 (통화 화면엔 안 보임)
     ex.pop('status', None)
     text = STK_RE.sub('', text)
