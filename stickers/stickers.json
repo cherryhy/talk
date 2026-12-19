@@ -50,5 +50,25 @@
   "id": "dove_snow",
   "label": "눈 온다, 따뜻하게 입어 (목도리 펭귄)",
   "gacha": true
+ },
+ {
+  "id": "dove_cocoa",
+  "label": "핫초코 타 왔다 (펭귄이 마시멜로 핫초코를 들고 있음)",
+  "gacha": true
+ },
+ {
+  "id": "dove_letter",
+  "label": "편지 왔다 (펭귄이 하트 편지를 건넴)",
+  "gacha": true
+ },
+ {
+  "id": "dove_stars",
+  "label": "별 보러 갈까 (펭귄과 달, 별)",
+  "gacha": true
+ },
+ {
+  "id": "dove_bell",
+  "label": "딸랑, 여기 있다 (펭귄이 양 방울을 흔듦)",
+  "gacha": true
  }
 ]
