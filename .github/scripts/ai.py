@@ -636,6 +636,7 @@ def make_chat(store, cfg):
         if recent:
             prompt += f"\n- 최근에 단 반응: {' '.join(recent)} — 같은 이모지만 반복하지 말고 상황에 맞게 바꿔."
     if C(cfg, 'memo_on') and random.random() < 1 / MEMO_EVERY:     # 모델한테 맡기면 잘 안 써서, 쓸 차례를 여기서 정함
+        print('[메모] 이번에 쓰라고 요청함')
         prompt += fix_josa(f"\n- 이번 답장에는 꼭, 맨 마지막 줄에 `메모: (속마음 한두 문장)`을 따로 써. {u}에게는 말하지 않은 지금의 속마음이야 (비밀 일기 같은 것). "
                            f"{u}은(는) 이 메모를 절대 볼 수 없다고 생각하고 솔직하게, 네 말투로. 말풍선 대사에는 메모 얘기를 하지 마.")
     pulled = None
@@ -677,6 +678,7 @@ def make_chat(store, cfg):
     gives = GACHA_RE.findall(text or '')
     text = GACHA_RE.sub('', text or '')
     memos = [x.strip() for x in MEMO.findall(text or '') if x.strip()]
+    print(f"[메모] {'썼음' if memos else '없음'}")      # 내용은 안 찍음 (로그는 공개)
     text = MEMO.sub('', text or '').strip()
     text, ex = take_extras(text, at)
     patch = dict(ex, chat=to_rows(bubbles(cfg, text), at, model), answered_upto=max(r['at'] for r in pending))
