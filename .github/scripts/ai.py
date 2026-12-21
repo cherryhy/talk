@@ -504,7 +504,7 @@ PHOTO_DETAIL = ("- 사진을 보낼 때는 설명에 장소, 시간대, 날씨, 
 def extra_rules(cfg, store, u, status_p, photo_force=False):
     out = ''
     if C(cfg, 'mood_on'):
-        out += f"\n- 맨 마지막 줄에는 (다른 표시 줄이 있어도 그 뒤에) 지금 네 기분을 `기분: (이모지 하나) (두세 글자)`로 써. 화면 위에 작게 표시돼 (예: {MOOD_CHOICES}). 대사에서 기분 얘기를 따로 할 필요는 없어."
+        out += f"\n- 맨 마지막 줄에는 지금 네 기분을 `기분: (이모지 하나) (두세 글자)`로 써. 상태·메모·가챠·선물 줄을 쓰라고 했으면 그 줄들은 전부 기분 줄 앞에 따로따로 쓰고, 하나도 빼먹지 마. 화면 위에 작게 표시돼 (예: {MOOD_CHOICES}). 대사에서 기분 얘기를 따로 할 필요는 없어."
     if C(cfg, 'status_on') and random.random() < status_p:
         cur = (store.get('status') or {}).get('text') or '(없음)'
         out += fix_josa(f"\n- 이번엔 메신저 프로필 상태 메시지도 꼭 바꿔. 대사 다 쓴 뒤, 기분 줄 바로 앞에 `상태: (20자 안쪽 한 줄)`을 따로 한 줄로 써. 지금 네 상황이나 기분을 네 말투로, 지금 것과 다르게 (지금 상태 메시지: {cur}). 대사에서 상태 메시지 얘기는 하지 마.")
@@ -637,7 +637,7 @@ def make_chat(store, cfg):
             prompt += f"\n- 최근에 단 반응: {' '.join(recent)} — 같은 이모지만 반복하지 말고 상황에 맞게 바꿔."
     if C(cfg, 'memo_on') and random.random() < 1 / MEMO_EVERY:     # 모델한테 맡기면 잘 안 써서, 쓸 차례를 여기서 정함
         print('[메모] 이번에 쓰라고 요청함')
-        prompt += fix_josa(f"\n- 이번 답장에는 꼭, 맨 마지막 줄에 `메모: (속마음 한두 문장)`을 따로 써. {u}에게는 말하지 않은 지금의 속마음이야 (비밀 일기 같은 것). "
+        prompt += fix_josa(f"\n- 이번 답장에는 꼭, 대사를 다 쓴 뒤 기분 줄 바로 앞에 `메모: (속마음 한두 문장)`을 따로 한 줄로 써 (기분 줄이 있어도 메모를 빼먹지 마). {u}에게는 말하지 않은 지금의 속마음이야 (비밀 일기 같은 것). "
                            f"{u}은(는) 이 메모를 절대 볼 수 없다고 생각하고 솔직하게, 네 말투로. 말풍선 대사에는 메모 얘기를 하지 마.")
     pulled = None
     if C(cfg, 'gacha_ai_on') and GACHA_ITEMS and random.random() < 1 / GACHA_EVERY:
@@ -647,13 +647,13 @@ def make_chat(store, cfg):
         else:
             prompt += fix_josa(f"\n- 방금 너도 가챠(뽑기)를 한 번 돌렸는데 [{pulled['r']}] {pulled['e']} '{pulled['name']}'({pulled['desc']})이(가) 나왔어. "
                                f"답장 중에 네 성격대로 자연스럽게 그 얘기를 해. 대부분은 네가 갖고 자랑하지만, 마음에 들거나 {u}이(가) 좋아할 것 같으면 {u}에게 선물해도 돼. "
-                               f"맨 마지막 줄에 `가챠: 선물` 또는 `가챠: 내 거`를 써.")
+                               f"대사를 다 쓴 뒤 기분 줄 앞에 `가챠: 선물` 또는 `가챠: 내 거`를 따로 한 줄로 써.")
     coll = {k: v for k, v in ((store.get('gacha') or {}).get('ai_inv') or {}).items() if v > 0}
     by_id = {it['id']: it for it in GACHA_ITEMS}
     coll = {k: v for k, v in coll.items() if k in by_id}
     if coll:
         prompt += fix_josa("\n- 네가 가챠로 뽑아서 갖고 있는 것: " + ' / '.join(f"{k} = {by_id[k].get('e', '🧸')} {by_id[k]['name']}" + (f' ×{v}' if v > 1 else '') for k, v in coll.items()) +
-                           f". {u}이(가) 이 중에 뭘 달라고 조르거나 갖고 싶어 하면, 네 성격대로 반응하고(투덜대거나 놀려도 되지만 결국 주는 경우가 많아) 줄 거면 맨 마지막 줄에 `선물: 아이디`를 써. 안 줄 거면 그 줄은 쓰지 마.")
+                           f". {u}이(가) 이 중에 뭘 달라고 조르거나 갖고 싶어 하면, 네 성격대로 반응하고(투덜대거나 놀려도 되지만 결국 주는 경우가 많아) 줄 거면 대사를 다 쓴 뒤 기분 줄 앞에 `선물: 아이디`를 따로 한 줄로 써. 안 줄 거면 그 줄은 쓰지 마.")
     if imgs:
         prompt += fix_josa(f'\n- {u}이(가) 사진을 보냈어 (첨부). 사진을 직접 보고 그 내용에 맞게 반응해.')
     prompt += extra_rules(cfg, store, u, 1 / STATUS_EVERY, photo_force='chat' if random.random() < 1 / PHOTO_CHAT_EVERY else False)
