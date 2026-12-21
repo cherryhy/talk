@@ -285,7 +285,7 @@
     else if (busyWith('letter')) s = '편지 쓰는 중…';
     else if (busyWith('reply')) s = '답글 쓰는 중…';
     else if (busyWith('memory')) s = '기억 정리 중…';
-    else if (busyWith('feed') || busyWith('feedpost')) s = '타임라인 보는 중…';
+    else if (busyWith('feed') || busyWith('feedpost') || (typeof D_FEED_BUSY !== 'undefined' && D_FEED_BUSY)) s = '타임라인 보는 중…';
     $('#hSub').textContent = s || headSub();
     var st = (store.status || {}).text || '';
     var hs = $('#hStat');
@@ -830,7 +830,12 @@
     var gb = $('.tabs button[data-tab="tabGacha"]'); gb.parentNode.insertBefore(b, gb);
     b.addEventListener('click', function () { goTab('tabFeed'); });
     $$('.tl-seg button', sec).forEach(function (x) { x.onclick = function () { tlView = x.dataset.tl; tlOpen = null; renderFeed(); $('#tlBody').scrollTop = 0; }; });
-    $('#tlNew').onclick = function () { if (busyWith('feedpost') || busyWith('feed')) return toast('이미 불러오는 중이에요'); toast(aiName() + iga(aiName()) + ' 글 쓰는 중… (30초~1분)', 2500); requestAI('feedpost').then(afterFeed); renderFeed(); };
+    $('#tlNew').onclick = async function () {
+      if (busyWith('feedpost') || busyWith('feed') || D_FEED_BUSY) return toast('이미 불러오는 중이에요');
+      toast(aiName() + iga(aiName()) + ' 글 쓰는 중…' + (directOn() ? '' : ' (30초~1분)'), 2500);
+      if (await feedDirect('post')) return;
+      requestAI('feedpost').then(afterFeed); renderFeed();
+    };
     $('#tlWrite').onclick = writePost;
     $('#tlBody').addEventListener('click', feedClick);
   }
@@ -886,7 +891,7 @@
     if (!$('#tabFeed')) return;
     $$('.tl-seg button').forEach(function (x) { x.classList.toggle('on', x.dataset.tl === tlView); });
     $('#tabFeed').classList.toggle('dark', tlView === 'secret');
-    var list = feedList(), loading = busyWith('feedpost') || (busyWith('feed') && !(store.feed || []).some(waitingOn));
+    var list = feedList(), loading = busyWith('feedpost') || (D_FEED_BUSY && !(store.feed || []).some(waitingOn)) || (busyWith('feed') && !(store.feed || []).some(waitingOn));
 
 
     var h = '<div class="tl-prof">' + tlAv(tlView) + '<div class="tl-pn">' + tlName(tlView).replace('<em class="tl-me">나</em>', '') + '</div>' +
@@ -951,12 +956,19 @@
   }
   function feedReplySoon() {                   // 여러 개 달면 모아서 한 번에
     clearTimeout(tlTimer);
-    tlTimer = setTimeout(feedKick, 2500);
+    tlTimer = setTimeout(feedKick, directOn() ? 1500 : 2500);
   }
   function feedQueued() { return AI.queue.some(function (j) { return j.mode === 'feed'; }); }
   function feedKick() {                        // 답 못 받은 댓글·글이 있으면 (이미 줄 서 있는 게 없을 때) 세가를 부름 → 끝나고 또 남았으면 한 번 더
     clearTimeout(tlTimer);
-    if (!TL || feedQueued() || !(store.feed || []).some(waitingOn)) return;
+    if (!TL || feedQueued() || D_FEED_BUSY || !(store.feed || []).some(waitingOn)) return;
+    if (directOn()) {
+      feedDirect('reply').then(function (ok) {
+        if (ok) { if ((store.feed || []).some(waitingOn)) setTimeout(feedKick, 800); }
+        else if (!feedQueued()) requestAI('feed').then(afterFeed);
+      });
+      return;
+    }
     requestAI('feed').then(function (r) {
       afterFeed(r);
       if (r === 'success' && (store.feed || []).some(waitingOn) && !feedQueued()) setTimeout(feedKick, 1000);
@@ -1052,6 +1064,7 @@
     for (var k = 0; k < keys.length; k++) {
       var body = { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: prompt }] }],
         generationConfig: { temperature: +cfg.temperature || 0.95, maxOutputTokens: o.max || 2048, thinkingConfig: { thinkingLevel: 'low' } } };
+      if (o.json) body.generationConfig.responseMimeType = 'application/json';
       for (var tries = 0; tries < 3; tries++) {
         var ctl = new AbortController(); ctlBox.push(ctl);
         var tm = setTimeout(function () { ctl.abort(); }, o.timeout || 40000);
@@ -1340,6 +1353,105 @@
     var memEvery = +dC('memory_every', 40), mu = ((store.memory || {}).upto) || '';                      // 기억 정리는 뒤에서 GitHub 가 (안 기다림)
     if (store.chat.filter(function (r) { return r.at > mu; }).length >= memEvery && !busyWith('memory')) requestAI('memory');
     return true;
+  }
+
+
+  // ---------------------------------------------------------------- ⚡ 3단계: 타임라인도 폰에서 바로 (새 글 · 댓글 답글)
+  function dFeedRules() {
+    var u = cfg.user_name || '나', o = (TL && TL.official) || {}, sc = (TL && TL.secret) || {}, me = (TL && TL.mine) || {};
+    return dJosa('# SNS 설정\n' +
+      '- 공계 ' + (o.handle || '') + ' (' + (o.name || '') + '): ' + (o.about || '공개 계정. 반듯하고 공식적인 말투, 사생활은 숨김.') + '\n' +
+      '- 비계 ' + (sc.handle || '') + ': ' + (sc.about || '진짜 속마음을 쓰는 비밀 계정. 꾸밈없는 혼잣말.') + ' ' + u + '도 이 계정을 알고 보고 있어.\n' +
+      '- ' + u + '의 계정 ' + (me.handle || '') + ': ' + u + '이(가) 쓰는 계정. 팬들은 이 사람이 너와 특별한 관계라는 걸 몰라.\n' +
+      '- 팬들: ' + ((TL && TL.fans) || '팬들은 요즘 네게 진심인 여자가 생긴 것 같다고 눈치챈 정도. 누군지는 몰라.') + '\n');
+  }
+  function dJSON(text) { var m = /\{[\s\S]*\}/.exec(text || ''); try { return JSON.parse(m ? m[0] : text); } catch (e) { throw new Error('결과를 읽지 못했어요'); } }
+  function dHandle(h, d) { return '@' + String(h || d).replace(/[^0-9A-Za-z_.]/g, '').slice(0, 24).replace(/^@/, ''); }
+  function dHead() { var day = stamp().slice(0, 10); return dJosa('지금은 ' + dDateLabel(day) + ' ' + stamp().slice(11, 16) + dTodayNote(day) + '.\n\n'); }
+  async function feedPostDirect() {
+    var u = cfg.user_name || '나', feed = store.feed || [];
+    var p = dHead() + '# 기억\n' + (((store.memory || {}).summary) || '(아직 없음)') + '\n\n# 최근 ' + u + '와의 대화\n' + dHistory() + '\n\n# 지금까지 올라온 SNS 글\n' + dFeedDigest(8) + '\n\n' + dFeedRules() +
+      '\n# 할 일\n지금 SNS에 새로 올릴 글을 정해 줘: 공계 1개, 비계 1~2개.\n' + dJosa(
+      '- 요즘 ' + u + '와 나눈 대화와 네 일상, 감정이 자연스럽게 묻어나게. 이미 올린 글과 겹치지 않게. 한 글은 200자 안쪽.\n' +
+      '- 공계 글: ' + u + '와의 관계는 절대 드러내지 마. likes 는 팬이 많은 계정답게 수천~수만.\n' +
+      '- 공계 글에는 팬·시민·동료가 단 댓글 fans 를 3~5개. 사람마다 말투를 다르게, name 은 그럴듯한 닉네임, handle 은 @로 시작하는 영어 아이디. 그중 1~2개는 너한테 대놓고 추파를 던지는 댓글(외모 칭찬, 밥 먹자, 연락처 등). 다른 팬은 \'요즘 달라졌다\', \'진심인 여자 생긴 듯\' 하고 수군거려도 좋아.\n' +
+      '- 추파 댓글에는 네가 공계로 짧고 딱딱하게 선을 긋는 답글 reply 를 달아 (예: 이제 그런 거 안 합니다.). 답글 안 다는 댓글은 reply 를 빈칸으로.\n' +
+      '- 비계에서는 가끔(세 번에 한 번쯤) 다른 사람 글을 알티(재게시)해. 마음에 와닿는 문장, 사랑이나 그리움에 관한 짧고 좋은 글, 위로가 되는 말 같은 것. 글쓴이는 지어낸 계정(rt.name, rt.handle)이고 문장도 네가 새로 지어내. 실제 사람·책·노래 가사는 인용하지 마. 그냥 알티면 text 를 비우고, 한마디 얹는 인용이면 text 에 짧게 (예: 이거 딱 그녀석 얘기네).\n' +
+      '- 비계는 ' + u + '하고만 노는 계정이라 다른 사람 반응은 없어 (likes 는 0).\n' +
+      '- 비계 글: 꾸밈없는 혼잣말, 짧게. 공계 팬 댓글 때문에 짜증 난 마음, ' + u + ' 생각, 오늘 있었던 일. ' + u + '이(가) 볼 걸 알고 쓰는 듯한 느낌이 가끔 나도 좋아 (예: 아 짜증나네. 그녀석도 볼 텐데.). fans 는 빈칸.\n') +
+      '- JSON 으로만 답해: {"posts":[{"account":"official 또는 secret","text":"...","likes":숫자,"fans":[{"name":"...","handle":"@...","text":"...","reply":""}],"rt":{"name":"","handle":"","text":""}}]} (rt 는 알티할 때만 채우고, 아니면 빈칸)';
+    var res = await geminiDirect(dSystem(), p, { max: 4096, timeout: 45000, hedge: 10000, json: true });
+    var j = dJSON(res.text), base = Date.now();
+    var isRt = function (q) { return q.account === 'secret' && q.rt && String(q.rt.text || '').trim(); };
+    var lst = (j.posts || []).filter(function (q) { return (q.text || isRt(q)) && (q.account === 'official' || q.account === 'secret'); }).slice(0, 3);
+    if (!lst.length) throw new Error('올릴 글이 없대요');
+    var posts = lst.map(function (q, i) {
+      var t0 = base - 7 * 60000 * (lst.length - 1 - i), at = stampAt(t0), cm = [];
+      if (q.account === 'official') (q.fans || []).slice(0, 6).forEach(function (f, k) {
+        if (!f || !f.text) return;
+        var fat = stampAt(t0 + 40000 * (k + 1)), cid = uid('f');
+        cm.push({ id: cid, by: 'fan', name: String(f.name || '익명').slice(0, 30), handle: dHandle(f.handle, 'user'), text: String(f.text).slice(0, 300), at: fat });
+        if (String(f.reply || '').trim()) cm.push({ id: uid('f'), by: 'official', text: String(f.reply).trim().slice(0, 300), at: fat, reply_to: cid });
+      });
+      var post = { id: uid('p'), by: q.account, text: String(q.text || '').trim().slice(0, 600), at: at, likes: q.account === 'official' ? Math.max(0, q.likes | 0) : 0, comments: cm, model: res.model, direct: true };
+      if (isRt(q)) post.rt = { name: String(q.rt.name || '익명').slice(0, 30), handle: dHandle(q.rt.handle, 'someone'), text: String(q.rt.text).trim().slice(0, 400), likes: 800 + Math.floor(Math.random() * 60000) };
+      return post;
+    });
+    await saveChat(function (d) { d.feed = d.feed || []; var have = {}; d.feed.forEach(function (x) { have[x.id] = 1; }); posts.forEach(function (x) { if (!have[x.id]) d.feed.push(x); }); d.feed = d.feed.slice(-150); }, '타임라인 새 글 (바로)');
+  }
+  function stampAt(ms) { return stamp(new Date(ms)); }
+  async function feedReplyDirect() {
+    var u = cfg.user_name || '나', items = [];
+    (store.feed || []).forEach(function (p) {
+      if (p.by === 'mine' && !p.seen) items.push(['post', p, null]);
+      (p.comments || []).forEach(function (c) { if (c.by === 'mine' && !c.replied) items.push(['comment', p, c]); });
+    });
+    items = items.slice(-6); if (!items.length) return;
+    var lab = { official: '네 공계', secret: '네 비계', mine: u + '의 계정' };
+    var blocks = items.map(function (it) {
+      var p = it[1], c = it[2];
+      var thread = (p.comments || []).slice(-8).map(function (x) { return '    ' + (x.by === 'official' ? '네 공계' : x.by === 'secret' ? '네 비계' : x.by === 'mine' ? u : (x.name || '팬')) + ': ' + String(x.text || '').slice(0, 100); }).join('\n');
+      if (it[0] === 'post') return dJosa('[target=' + p.id + '] ' + u + '이(가) 자기 계정에 새 글을 올렸어: "' + p.text + '"\n  댓글:\n' + (thread || '    (없음)'));
+      var pt = p.rt ? '(알티한 글 ' + (p.rt.handle || '') + ': ' + p.rt.text + ')' + (p.text ? ' 네 한마디: ' + p.text : '') : p.text;
+      return dJosa('[target=' + c.id + '] ' + lab[p.by] + ' 글 "' + String(pt).slice(0, 200) + '"에 ' + u + '이(가) 댓글을 달았어: "' + c.text + '"\n  지금까지 댓글:\n' + thread);
+    });
+    var pr = dHead() + '# 기억\n' + (((store.memory || {}).summary) || '(아직 없음)') + '\n\n# 최근 ' + u + '와의 대화\n' + dHistory() + '\n\n' + dFeedRules() +
+      '\n# 지금 답할 것\n' + blocks.join('\n\n') + '\n\n# 쓰는 법\n' + dJosa(
+      '- target 마다 답글을 하나씩 (짧게, 1~2문장). account 는 그 글의 계정 그대로 (네 공계 글이면 official, 네 비계 글이면 secret). ' + u + '의 글에는 공계·비계 중 어울리는 걸 네가 골라 (다른 사람 눈을 의식하면 official, 진심이면 secret). like 는 좋아요를 누를지.\n' +
+      '- 공계에서도 ' + u + '한테만은 말투가 확 부드러워져 (반말, 다정함이 새어 나옴). 팬들 앞이라 티를 덜 내려고 해도 숨겨지지 않는 느낌.\n' +
+      '- 비계에서는 꾸밈없이 진심으로.\n' +
+      '- 공계에서 ' + u + '에게 답했다면, 그걸 본 팬 댓글 fans 를 0~2개 (예: ?? 저분한테만 왜 반말이세요). 팬들은 ' + u + '이(가) 그 사람이라는 건 몰라.\n') +
+      '- JSON 으로만 답해: {"replies":[{"target":"...","account":"official 또는 secret","text":"...","like":true}],"fans":[{"target":"...","name":"...","handle":"@...","text":"..."}]}';
+    var res = await geminiDirect(dSystem(), pr, { max: 3072, timeout: 40000, hedge: 9000, json: true });
+    var j = dJSON(res.text), at = stamp(), ok = {};
+    items.forEach(function (it) { ok[(it[2] || it[1]).id] = 1; });
+    var reps = (j.replies || []).filter(function (r) { return ok[r.target] && String(r.text || '').trim(); }).map(function (r) {
+      return { target: r.target, account: r.account === 'secret' ? 'secret' : 'official', text: String(r.text).trim().slice(0, 300), like: !!r.like, id: uid('f'), at: at };
+    });
+    var fans = (j.fans || []).filter(function (f) { return ok[f.target] && String(f.text || '').trim(); }).slice(0, 3).map(function (f) {
+      return { target: f.target, name: String(f.name || '익명').slice(0, 30), handle: dHandle(f.handle, 'user'), text: String(f.text).trim().slice(0, 300), id: uid('f'), at: at };
+    });
+    var done = reps.length ? reps.map(function (r) { return r.target; }) : Object.keys(ok);
+    await saveChat(function (d) {
+      (d.feed || []).forEach(function (p) {
+        if (done.indexOf(p.id) >= 0) p.seen = true;
+        var cms = p.comments = p.comments || [], ids = {}; ids[p.id] = 1; cms.forEach(function (c) { ids[c.id] = 1; if (done.indexOf(c.id) >= 0) c.replied = true; });
+        reps.forEach(function (r) {
+          if (!ids[r.target] || cms.some(function (c) { return c.id === r.id; })) return;
+          var c = { id: r.id, by: r.account, text: r.text, at: r.at }; if (r.target !== p.id) c.reply_to = r.target; cms.push(c);
+          if (r.like) { if (r.target === p.id) p.liked_ai = true; else cms.forEach(function (x) { if (x.id === r.target) x.liked_ai = true; }); }
+        });
+        fans.forEach(function (f) { if (ids[f.target] && p.by === 'official' && !cms.some(function (c) { return c.id === f.id; })) cms.push({ id: f.id, by: 'fan', name: f.name, handle: f.handle, text: f.text, at: f.at }); });
+      });
+    }, '타임라인 답글 (바로)');
+  }
+  var D_FEED_BUSY = false;
+  async function feedDirect(kind) {                // kind: 'post' | 'reply'. 성공하면 true, 못 하면 false (→ GitHub)
+    if (!directOn() || D_FEED_BUSY) return false;
+    D_FEED_BUSY = true; renderFeed(); updateBusy();
+    try { if (kind === 'post') await feedPostDirect(); else await feedReplyDirect(); return true; }
+    catch (e) { console.log('[타임라인 바로 실패 → GitHub]', e.message); toast('⚡ 바로 연결 실패: ' + String(e.message).replace('제미나이를 바로 부르지 못했어요 ', '').slice(0, 70) + ' → 천천히 할게요', 4000); return false; }
+    finally { D_FEED_BUSY = false; renderFeed(); updateBusy(); }
   }
 
   // ---------------------------------------------------------------- 가챠 (포인트 · 뽑기 · 도감)
