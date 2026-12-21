@@ -841,7 +841,7 @@
       if (await feedDirect('post')) return;
       requestAI('feedpost').then(afterFeed); renderFeed();
     };
-    $('#tlWrite').onclick = writePost;
+    $('#tlWrite').onclick = function () { writePost(); };
     $('#tlBody').addEventListener('click', feedClick);
   }
   function afterFeed(r) { if (r !== 'success') toast('타임라인을 불러오지 못했어요. 잠시 뒤 다시 해 주세요', 3000); renderFeed(); }
@@ -890,7 +890,26 @@
       toast(file ? '프사를 바꿨어요' : '기본 프사로 돌렸어요'); renderFeed();
     } catch (e) { handleErr(e); }
   }
-  function feedList() { return (store.feed || []).filter(function (p) { return p.by === tlView; }).slice().reverse(); }
+  function feedList() { return (store.feed || []).filter(function (p) { return p.by === tlView || (p.by === 'mine' && mentionOf(p.text) === tlView); }).slice().reverse(); }
+  // 멘션: 내 글에 @공계/@비계 아이디가 있으면 그 계정으로 답하고, 그 계정 타임라인에도 보여 줌
+  function hNorm(h) { return String(h || '').replace(/^@/, '').toLowerCase(); }
+  function mentionOf(t) {
+    if (!TL) return null; t = String(t || '').toLowerCase();
+    var s = hNorm(TL.secret && TL.secret.handle), o = hNorm(TL.official && TL.official.handle);
+    if (s && t.indexOf('@' + s) >= 0) return 'secret';
+    if (o && t.indexOf('@' + o) >= 0) return 'official';
+    return null;
+  }
+  function tlText(t) { return esc(t).replace(/@[0-9A-Za-z_.]+/g, function (m) { return '<b class="tl-at">' + m + '</b>'; }); }
+  function forcedAcc(target) {    // 내 글(이나 내 글 댓글)에서 멘션한 계정이면 그 계정으로
+    var f = null;
+    (store.feed || []).forEach(function (p) {
+      if (p.by !== 'mine') return;
+      if (p.id === target) f = mentionOf(p.text);
+      (p.comments || []).forEach(function (c) { if (c.id === target && c.by === 'mine') f = mentionOf(c.text) || mentionOf(p.text); });
+    });
+    return f;
+  }
   function waitingOn(p) { return (p.by === 'mine' && !p.seen) || (p.comments || []).some(function (c) { return c.by === 'mine' && !c.replied; }); }
   function renderFeed() {
     if (!$('#tabFeed')) return;
@@ -900,7 +919,7 @@
 
 
     var h = '<div class="tl-prof">' + tlAv(tlView) + '<div class="tl-pn">' + tlName(tlView).replace('<em class="tl-me">나</em>', '') + '</div>' +
-      '<button class="tl-pbtn" data-pic="1">📷 프사</button>' + (cfg['tl_av_' + tlView] ? '<button class="tl-pbtn" data-picdel="1">기본</button>' : '') + '</div>';
+      (tlView !== 'mine' && acc(tlView).handle ? '<button class="tl-pbtn" data-at="1">@ 멘션</button>' : '') + '<button class="tl-pbtn" data-pic="1">📷 프사</button>' + (cfg['tl_av_' + tlView] ? '<button class="tl-pbtn" data-picdel="1">기본</button>' : '') + '</div>';
     h += loading ? '<p class="tl-load">✨ ' + esc(aiName()) + iga(aiName()) + ' 새 글을 쓰는 중…</p>' : '';
     if (!list.length) h += '<p class="empty" style="margin-top:28%">' + (tlView === 'mine' ? '아직 내 글이 없어요<br>✏️를 눌러 글을 써 보세요' : '아직 글이 없어요<br>✨를 누르면 새 글을 불러와요') + '</p>';
     list.forEach(function (p) {
@@ -911,12 +930,12 @@
       h += '<article class="tl-post' + (p.rt ? ' has-rt' : '') + '" data-pid="' + esc(p.id) + '">' +
         (plainRt ? '<div class="tl-rtby">🔁 ' + esc(acc(p.by).name) + '님이 재게시함</div>' + tlAv('fan', p.rt) + '<div class="tl-main"><div class="tl-nm">' + tlName('fan', p.rt) + '<span> · ' + esc(tlAgo(p.at)) + '</span></div><div class="tl-tx">' + esc(p.rt.text) + '</div>'
           : tlAv(p.by) + '<div class="tl-main"><div class="tl-nm">' + tlName(p.by) + '<span> · ' + esc(tlAgo(p.at)) + '</span></div>' +
-            '<div class="tl-tx">' + esc(p.text) + '</div>' +
+            '<div class="tl-tx">' + tlText(p.text) + '</div>' +
             (p.rt ? '<div class="tl-quote"><div class="tl-nm">' + tlAv('fan', p.rt) + tlName('fan', p.rt) + '</div><div class="tl-tx">' + esc(p.rt.text) + '</div></div>' : '')) +
         '<div class="tl-act"><button data-cm="1">💬 ' + (cms.length || '') + '</button><button data-like="1" class="' + (p.liked_me ? 'on' : '') + '">' + (p.liked_me ? '♥' : '♡') + ' ' + (likes ? shortNum(likes) : '') + '</button>' +
         (p.liked_ai && p.by === 'mine' ? '<span class="tl-liked">' + esc(aiName()) + iga(aiName()) + ' 좋아해요</span>' : '') + '</div>';
       if (shown.length) h += '<div class="tl-cms">' + shown.map(function (c) {
-        return '<div class="tl-c' + (c.reply_to ? ' ind' : '') + (c.by === 'mine' ? ' mine' : '') + '">' + tlAv(c.by, c) + '<div><div class="tl-nm">' + tlName(c.by, c) + '</div><div class="tl-tx">' + esc(c.text) + '</div></div></div>';
+        return '<div class="tl-c' + (c.reply_to ? ' ind' : '') + (c.by === 'mine' ? ' mine' : '') + '">' + tlAv(c.by, c) + '<div><div class="tl-nm">' + tlName(c.by, c) + '</div><div class="tl-tx">' + tlText(c.text) + '</div></div></div>';
       }).join('') + (!open ? '<button class="tl-more" data-more="1">댓글 ' + (cms.length - 3) + '개 더 보기</button>' : '') + '</div>';
       if (waitingOn(p)) h += '<p class="tl-wait">' + esc(aiName()) + iga(aiName()) + ' 보는 중…</p>';
       h += '</div></article>';
@@ -930,6 +949,7 @@
       var who = tlView; fi.onchange = function () { if (fi.files[0]) setTlAvatar(who, fi.files[0]); }; fi.click(); return;
     }
     if (e.target.closest('[data-picdel]')) return setTlAvatar(tlView, null);
+    if (e.target.closest('[data-at]')) return writePost('@' + hNorm(acc(tlView).handle) + ' ');
     var art = e.target.closest('.tl-post'); if (!art) return;
     var p = (store.feed || []).filter(function (x) { return x.id === art.dataset.pid; })[0]; if (!p) return;
     if (e.target.closest('[data-more]')) { tlOpen = p.id; return renderFeed(); }
@@ -949,11 +969,11 @@
       feedReplySoon();
     } catch (e) { handleErr(e); }
   }
-  async function writePost() {
-    var t = await ask({ title: '💗 내 계정에 글쓰기', text: aiName() + iga(aiName()) + ' 보고 좋아요나 댓글을 달아 줄 거예요.', input: '', ok: '올리기' });
+  async function writePost(pre) {
+    var t = await ask({ title: pre ? '💗 내 계정에서 멘션 보내기' : '💗 내 계정에 글쓰기', text: aiName() + iga(aiName()) + ' 보고 좋아요나 댓글을 달아 줄 거예요.', input: pre || '', ok: '올리기' });
     t = (t || '').trim(); if (!t) return;
     var p = { id: uid('p'), by: 'mine', text: t, at: stamp(), comments: [] };
-    store.feed = (store.feed || []).concat([p]); tlView = 'mine'; renderFeed();
+    store.feed = (store.feed || []).concat([p]); if (!pre) tlView = 'mine'; renderFeed();
     try {
       await saveChat(function (d) { d.feed = d.feed || []; if (!d.feed.some(function (x) { return x.id === p.id; })) d.feed.push(p); }, '글쓰기');
       feedReplySoon();
@@ -1416,9 +1436,10 @@
     var blocks = items.map(function (it) {
       var p = it[1], c = it[2];
       var thread = (p.comments || []).slice(-8).map(function (x) { return '    ' + (x.by === 'official' ? '네 공계' : x.by === 'secret' ? '네 비계' : x.by === 'mine' ? u : (x.name || '팬')) + ': ' + String(x.text || '').slice(0, 100); }).join('\n');
-      if (it[0] === 'post') return dJosa('[target=' + p.id + '] ' + u + '이(가) 자기 계정에 새 글을 올렸어: "' + p.text + '"\n  댓글:\n' + (thread || '    (없음)'));
+      var mt = mentionOf(it[0] === 'post' ? p.text : c.text), mnote = mt ? ' (' + u + '이(가) ' + (mt === 'secret' ? '네 비계를 멘션함 → 꼭 secret 으로 답해' : '네 공계를 멘션함 → 꼭 official 로 답해. 팬들도 다 봐') + ')' : '';
+      if (it[0] === 'post') return dJosa('[target=' + p.id + '] ' + u + '이(가) 자기 계정에 새 글을 올렸어' + mnote + ': "' + p.text + '"\n  댓글:\n' + (thread || '    (없음)'));
       var pt = p.rt ? '(알티한 글 ' + (p.rt.handle || '') + ': ' + p.rt.text + ')' + (p.text ? ' 네 한마디: ' + p.text : '') : p.text;
-      return dJosa('[target=' + c.id + '] ' + lab[p.by] + ' 글 "' + String(pt).slice(0, 200) + '"에 ' + u + '이(가) 댓글을 달았어: "' + c.text + '"\n  지금까지 댓글:\n' + thread);
+      return dJosa('[target=' + c.id + '] ' + lab[p.by] + ' 글 "' + String(pt).slice(0, 200) + '"에 ' + u + '이(가) 댓글을 달았어' + (p.by === 'mine' ? mnote : '') + ': "' + c.text + '"\n  지금까지 댓글:\n' + thread);
     });
     var pr = dHead() + '# 기억\n' + (((store.memory || {}).summary) || '(아직 없음)') + '\n\n# 최근 ' + u + '와의 대화\n' + dHistory() + '\n\n' + dFeedRules() +
       '\n# 지금 답할 것\n' + blocks.join('\n\n') + '\n\n# 쓰는 법\n' + dJosa(
@@ -1431,7 +1452,8 @@
     var j = dJSON(res.text), at = stamp(), ok = {};
     items.forEach(function (it) { ok[(it[2] || it[1]).id] = 1; });
     var reps = (j.replies || []).filter(function (r) { return ok[r.target] && String(r.text || '').trim(); }).map(function (r) {
-      return { target: r.target, account: r.account === 'secret' ? 'secret' : 'official', text: String(r.text).trim().slice(0, 300), like: !!r.like, id: uid('f'), at: at };
+      var fm = forcedAcc(r.target);
+      return { target: r.target, account: fm || (r.account === 'secret' ? 'secret' : 'official'), text: String(r.text).trim().slice(0, 300), like: !!r.like, id: uid('f'), at: at };
     });
     var fans = (j.fans || []).filter(function (f) { return ok[f.target] && String(f.text || '').trim(); }).slice(0, 3).map(function (f) {
       return { target: f.target, name: String(f.name || '익명').slice(0, 30), handle: dHandle(f.handle, 'user'), text: String(f.text).trim().slice(0, 300), id: uid('f'), at: at };

@@ -1035,6 +1035,16 @@ def make_feed_post(store, cfg, force_official=False):
     return {'feed_add': posts}
 
 
+def mention_of(t):
+    """내 글에 @공계/@비계 아이디가 있으면 그 계정"""
+    t = (t or '').lower()
+    for k in ('secret', 'official'):
+        h = ((TL or {}).get(k) or {}).get('handle', '').lstrip('@').lower()
+        if h and '@' + h in t:
+            return k
+    return None
+
+
 def feed_pending(store):
     items = []
     for p in store.get('feed') or []:
@@ -1057,11 +1067,13 @@ def make_feed_reply(store, cfg):
     for kind, p, c in items:
         thread = '\n'.join(f"    {('네 공계' if x['by'] == 'official' else '네 비계' if x['by'] == 'secret' else u if x['by'] == 'mine' else x.get('name', '팬'))}: {clip(x.get('text') or '', 100)}"
                            for x in (p.get('comments') or [])[-8:])
+        mt = mention_of(p['text'] if kind == 'post' else c['text']) if p['by'] == 'mine' else None
+        mnote = (f" ({u}이(가) " + ('네 비계를 멘션함 → 꼭 secret 으로 답해' if mt == 'secret' else '네 공계를 멘션함 → 꼭 official 로 답해. 팬들도 다 봐') + ')') if mt else ''
         if kind == 'post':
-            blocks.append(f"[target={p['id']}] {u}이(가) 자기 계정에 새 글을 올렸어: \"{p['text']}\"\n  댓글:\n{thread or '    (없음)'}")
+            blocks.append(f"[target={p['id']}] {u}이(가) 자기 계정에 새 글을 올렸어{mnote}: \"{p['text']}\"\n  댓글:\n{thread or '    (없음)'}")
         else:
             ptext = ((f"(알티한 글 {p['rt'].get('handle', '')}: {p['rt'].get('text', '')})" + (f" 네 한마디: {p['text']}" if p.get('text') else '')) if p.get('rt') else p['text'])
-            blocks.append(f"[target={c['id']}] {lab[p['by']]} 글 \"{clip(ptext, 200)}\"에 {u}이(가) 댓글을 달았어: \"{c['text']}\"\n  지금까지 댓글:\n{thread}")
+            blocks.append(f"[target={c['id']}] {lab[p['by']]} 글 \"{clip(ptext, 200)}\"에 {u}이(가) 댓글을 달았어{mnote}: \"{c['text']}\"\n  지금까지 댓글:\n{thread}")
     t = now(); day = t.strftime('%Y-%m-%d')
     prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}.\n\n") +
               f"# 기억\n{memory(store)}\n\n# 최근 {u}와의 대화\n{history(store, cfg)}\n\n" + fix_josa(feed_rules(cfg)) +
@@ -1077,10 +1089,11 @@ def make_feed_reply(store, cfg):
         return None
     at = stamp()
     ok = {(c or p)['id'] for _, p, c in items}
+    forced = {(c or p)['id']: (mention_of(c['text']) if c else None) or mention_of(p['text']) for _, p, c in items if p['by'] == 'mine'}
     reps = [r for r in (res.get('replies') or []) if r.get('target') in ok and (r.get('text') or '').strip()]
     fans = [f for f in (res.get('fans') or []) if f.get('target') in ok and (f.get('text') or '').strip()][:3]
     print(f"[타임라인] 답글 {len(reps)}개 · 팬 반응 {len(fans)}개")
-    return {'feed_reply': {'replies': [dict(target=r['target'], account=r.get('account') if r.get('account') in ('official', 'secret') else 'official',
+    return {'feed_reply': {'replies': [dict(target=r['target'], account=forced.get(r['target']) or (r.get('account') if r.get('account') in ('official', 'secret') else 'official'),
                                             text=clip(r['text'].strip(), 300), like=bool(r.get('like')), id=new_id('f'), at=at) for r in reps],
                            'fans': [dict(target=f['target'], name=clip(f.get('name') or '익명', 30), handle='@' + re.sub(r'[^0-9A-Za-z_.]', '', str(f.get('handle') or 'user'))[:24].lstrip('@'),
                                          text=clip(f['text'].strip(), 300), id=new_id('f'), at=at) for f in fans],
