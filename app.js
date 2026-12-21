@@ -1044,40 +1044,63 @@
   function dDateLabel(day) { var d = new Date(day + 'T00:00:00Z'); return d.getUTCFullYear() + '년 ' + (d.getUTCMonth() + 1) + '월 ' + d.getUTCDate() + '일 ' + '일월화수목금토'[d.getUTCDay()] + '요일'; }
   function directKeys() { return (cfg.direct_keys || []).map(function (k) { return String(k || '').trim(); }).filter(Boolean); }
   function directOn() { return cfg.direct_on !== false && directKeys().length > 0; }
+  // 한 모델에 한 번 묻기 (키를 차례로). 성공하면 {text, model}, 아니면 이유를 던짐
+  async function geminiOne(model, system, prompt, o, ctlBox) {
+    var keys = directKeys(), last = '';
+    for (var k = 0; k < keys.length; k++) {
+      var body = { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: { temperature: +cfg.temperature || 0.95, maxOutputTokens: o.max || 2048, thinkingConfig: { thinkingLevel: 'low' } } };
+      for (var tries = 0; tries < 3; tries++) {
+        var ctl = new AbortController(); ctlBox.push(ctl);
+        var tm = setTimeout(function () { ctl.abort(); }, o.timeout || 40000);
+        try {
+          var r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
+            method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': keys[k] }, body: JSON.stringify(body) });
+          clearTimeout(tm);
+          if (r.ok) {
+            var j = await r.json(), c = ((j.candidates || [])[0] || {}).content || {};
+            var txt = (c.parts || []).filter(function (p) { return !p.thought; }).map(function (p) { return p.text || ''; }).join('').trim();
+            if (txt) return { text: txt, model: model };
+            last = '빈 답'; break;
+          }
+          var msg = ''; try { msg = (await r.text()).slice(0, 300); } catch (e) {}
+          if (r.status === 400 && /think/i.test(msg) && body.generationConfig.thinkingConfig) { delete body.generationConfig.thinkingConfig; continue; }
+          last = 'HTTP ' + r.status + (r.status === 400 && /API key/i.test(msg) ? ' (키가 맞지 않아요)' : r.status === 429 ? ' (할당량)' : r.status === 503 ? ' (붐빔)' : r.status === 404 ? ' (모델 이름)' : '');
+          if (r.status === 503 && tries === 0) { await sleep(1500); continue; }
+          break;
+        } catch (e) { clearTimeout(tm); last = e.name === 'AbortError' ? '느림' : '연결 안 됨 (' + e.message + ')'; break; }
+      }
+      if (/느림|붐빔/.test(last)) break;
+    }
+    throw new Error(model + ': ' + last);
+  }
+  // 첫 모델이 몇 초 안에 답이 없으면 다음 모델도 같이 출발 → 먼저 온 답을 씀 (느린 날에도 빨리)
   async function geminiDirect(system, prompt, o) {
     o = o || {};
     var mm = cfg.models || {}, list = [].concat(mm.light || [], mm.main || []).map(function (x) { return String(x || '').trim(); }).filter(Boolean);
     list = list.filter(function (x, i) { return list.indexOf(x) === i; });
-    var errs = [];
-    for (var i = 0; i < list.length; i++) {
-      var keys = directKeys();
-      for (var k = 0; k < keys.length; k++) {
-        var body = { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: prompt }] }],
-          generationConfig: { temperature: +cfg.temperature || 0.95, maxOutputTokens: o.max || 2048, thinkingConfig: { thinkingLevel: 'low' } } };
-        for (var tries = 0; tries < 2; tries++) {
-          var ctl = new AbortController(), tm = setTimeout(function () { ctl.abort(); }, o.timeout || 25000);
-          try {
-            var r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(list[i]) + ':generateContent', {
-              method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': keys[k] }, body: JSON.stringify(body) });
-            clearTimeout(tm);
-            if (r.ok) {
-              var j = await r.json(), c = ((j.candidates || [])[0] || {}).content || {};
-              var txt = (c.parts || []).filter(function (p) { return !p.thought; }).map(function (p) { return p.text || ''; }).join('').trim();
-              if (txt) return { text: txt, model: list[i] };
-              errs.push(list[i] + ': 빈 답'); break;
-            }
-            var msg = ''; try { msg = (await r.text()).slice(0, 200); } catch (e) {}
-            if (r.status === 400 && /think/i.test(msg) && body.generationConfig.thinkingConfig) { delete body.generationConfig.thinkingConfig; continue; }
-            errs.push(list[i] + ': HTTP ' + r.status);
-            if (r.status === 503 && tries === 0) { await sleep(2500); continue; }
-            break;
-          } catch (e) { clearTimeout(tm); errs.push(list[i] + ': ' + (e.name === 'AbortError' ? '느림' : e.message)); break; }
+    var ctls = [], errs = [], done = false, HEDGE = o.hedge || 7000;
+    try {
+      var res = await new Promise(function (resolve, reject) {
+        var started = 0, failed = 0, timer = null;
+        function launch() {
+          if (done || started >= list.length) return;
+          var m = list[started++];
+          clearTimeout(timer); timer = setTimeout(launch, HEDGE);
+          geminiOne(m, system, prompt, o, ctls).then(function (r) { if (!done) { done = true; clearTimeout(timer); resolve(r); } })
+            .catch(function (e) { errs.push(e.message); failed++; if (done) return; if (started < list.length) launch(); else if (failed >= started) { done = true; clearTimeout(timer); reject(new Error(errs.join(' / '))); } });
         }
-        if (errs.length && /느림|503/.test(errs[errs.length - 1])) break;     // 모델이 느리거나 붐비면 키 말고 다음 모델로
-      }
-    }
-    var er = new Error('제미나이를 바로 부르지 못했어요 (' + errs.slice(-2).join(' / ') + ')'); er.direct = true; throw er;
+        if (!list.length) return reject(new Error('모델 이름이 없어요'));
+        launch();
+      });
+      directLog('성공 · ' + res.model);
+      return res;
+    } catch (e) {
+      directLog('실패 · ' + e.message);
+      var er = new Error('제미나이를 바로 부르지 못했어요 (' + e.message + ')'); er.direct = true; throw er;
+    } finally { done = true; ctls.forEach(function (c) { try { c.abort(); } catch (x) {} }); }
   }
+  function directLog(t) { try { localStorage.setItem('direct_last', hm(stamp()) + ' ' + t); } catch (e) {} }
   var D_MOODISH = /^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F\u200D]{1,4}\s*[가-힣]{1,4}(\s[가-힣]{1,4})?$/u;
   var D_LINE = function (key) { return new RegExp('^[ \\t]*[`*_\\[(]*[ \\t]*(?:' + key + ')[ \\t]*[`*_\\])]*[ \\t]*[:：].*$', 'gm'); };
   function callLines(text, cid, model, at) {
@@ -1134,7 +1157,7 @@
     } catch (e) {
       console.log('[바로 부르기 실패 → GitHub 로]', e.message);
       directBusy = false;
-      toast('⚡ 바로 연결이 안 돼서 천천히 연결할게요', 2200);
+      toast('⚡ 바로 연결 실패: ' + String(e.message).replace('제미나이를 바로 부르지 못했어요 ', '').slice(0, 80) + ' → 천천히 연결할게요', 5000);
       runChat.fallback = true; runChat();
       return;
     } finally { directBusy = false; paintCall(); }
@@ -1555,7 +1578,8 @@
     h += '<div class="sec"><h3>AI</h3><p class="desc">Google AI Studio의 모델 목록에서 이름을 복사해 넣으세요. 한 줄에 하나, 위에서부터 시도해요 (틀리거나 한도가 차면 다음 줄).</p>' +
       '<div class="field"><label>편지용 모델</label><textarea data-p="models.main" data-lines="1" placeholder="모델 이름">' + esc((draft.models.main || []).join('\n')) + '</textarea></div>' +
       '<div class="field"><label>⚡ 폰에서 바로 부를 제미나이 키</label><textarea data-p="direct_keys" data-lines="1" placeholder="AQ.… (한 줄에 하나, 예비 키는 아랫줄)">' + esc((draft.direct_keys || []).join('\n')) + '</textarea>' +
-        '<p class="hint">넣으면 전화가 GitHub 를 거치지 않고 바로 연결돼서 훨씬 빨라요. 열쇠로 잠가서 저장돼요. 비우면 예전처럼 GitHub 로.</p></div>' +
+        '<p class="hint">넣으면 전화가 GitHub 를 거치지 않고 바로 연결돼서 훨씬 빨라요. 열쇠로 잠가서 저장돼요. 비우면 예전처럼 GitHub 로.</p>' +
+        '<p class="hint">마지막 바로 연결: ' + esc((function () { try { return localStorage.getItem('direct_last') || '아직 없음'; } catch (e) { return '-'; } })()) + '</p></div>' +
       '<div class="field"><label>메시지용 모델</label><textarea data-p="models.light" data-lines="1" placeholder="모델 이름 (메시지·답글·기억 정리)">' + esc((draft.models.light || []).join('\n')) + '</textarea></div>' +
       '<div class="field"><div class="lab">생각 단계 · 메시지</div>' + seg('think.chat', THINK) + '</div>' +
       '<div class="field"><div class="lab">생각 단계 · 편지</div>' + seg('think.letter', THINK) + '<div class="hint">높을수록 깊지만 느리고 무료 한도를 빨리 써요.</div></div>' +
