@@ -842,6 +842,8 @@
   }
   function shortNum(n) { n = +n || 0; return n >= 1e4 ? (n / 1e4).toFixed(n >= 1e5 ? 0 : 1).replace(/\.0$/, '') + '만' : n >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, '') + '천' : String(n); }
   function tlAv(by, c) {
+    if (by === 'official' && TL && TL.official && TL.official.avatar) return '<i class="tl-av official" style="background-image:url(\'' + esc(TL.official.avatar) + '\')"></i>';
+    if (by === 'secret' && TL && TL.secret && TL.secret.avatar === 'default') return '<i class="tl-av secret blank"></i>';
     if (by === 'official' || by === 'secret') return '<i class="tl-av av ' + by + '" data-ai="1"></i>';
     if (by === 'mine') return '<i class="tl-av me">' + esc((acc('mine').name || '나').slice(0, 1)) + '</i>';
     var R = seeded((c && c.handle) || 'f'); return '<i class="tl-av fan">' + FAN_E[Math.floor(R() * FAN_E.length)] + '</i>';
