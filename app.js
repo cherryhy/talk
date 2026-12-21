@@ -892,9 +892,8 @@
     list.forEach(function (p) {
       var cms = p.comments || [], open = tlOpen === p.id || cms.length <= 6;
       var shown = open ? cms : cms.slice(0, 3);
-      var likes = (p.likes || 0) + (p.liked_me ? 1 : 0) + (p.liked_ai ? 1 : 0);
+      var likes = (p.by === 'secret' ? 0 : (p.likes || 0)) + (p.liked_me ? 1 : 0) + (p.liked_ai ? 1 : 0);      // 비계는 하트랑만: 남의 마음은 없음
       var plainRt = p.rt && !p.text;
-      if (plainRt) likes += p.rt.likes || 0;
       h += '<article class="tl-post' + (p.rt ? ' has-rt' : '') + '" data-pid="' + esc(p.id) + '">' +
         (plainRt ? '<div class="tl-rtby">🔁 ' + esc(acc(p.by).name) + '님이 재게시함</div>' + tlAv('fan', p.rt) + '<div class="tl-main"><div class="tl-nm">' + tlName('fan', p.rt) + '<span> · ' + esc(tlAgo(p.at)) + '</span></div><div class="tl-tx">' + esc(p.rt.text) + '</div>'
           : tlAv(p.by) + '<div class="tl-main"><div class="tl-nm">' + tlName(p.by) + '<span> · ' + esc(tlAgo(p.at)) + '</span></div>' +
@@ -921,8 +920,8 @@
     var p = (store.feed || []).filter(function (x) { return x.id === art.dataset.pid; })[0]; if (!p) return;
     if (e.target.closest('[data-more]')) { tlOpen = p.id; return renderFeed(); }
     if (e.target.closest('[data-like]')) {
-      var v = !p.liked_me; p.liked_me = v; renderFeed();
-      return saveChat(function (d) { (d.feed || []).forEach(function (x) { if (x.id === p.id) x.liked_me = v; }); }, '좋아요').catch(handleErr);
+      var v = !p.liked_me, at = stamp(); p.liked_me = v; renderFeed();
+      return saveChat(function (d) { (d.feed || []).forEach(function (x) { if (x.id === p.id) { x.liked_me = v; if (v && !x.liked_me_at) { x.liked_me_at = at; x.like_told = false; } } }); }, '좋아요').catch(handleErr);
     }
     if (e.target.closest('[data-cm]')) return commentOn(p);
   }

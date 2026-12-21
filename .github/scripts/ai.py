@@ -658,6 +658,10 @@ def make_chat(store, cfg):
                            f". {u}이(가) 이 중에 뭘 달라고 조르거나 갖고 싶어 하면, 네 성격대로 반응하고(투덜대거나 놀려도 되지만 결국 주는 경우가 많아) 줄 거면 대사를 다 쓴 뒤 기분 줄 앞에 `선물: 아이디`를 따로 한 줄로 써. 안 줄 거면 그 줄은 쓰지 마.")
     if imgs:
         prompt += fix_josa(f'\n- {u}이(가) 사진을 보냈어 (첨부). 사진을 직접 보고 그 내용에 맞게 반응해.')
+    liked = [p for p in (store.get('feed') or []) if TL and p['by'] == 'secret' and p.get('liked_me') and p.get('like_told') is False][-2:]
+    if liked:
+        what = ' / '.join(f"\"{clip(p.get('text') or (p.get('rt') or {}).get('text') or '', 50)}\"" + (' (알티한 글)' if p.get('rt') and not p.get('text') else '') for p in liked)
+        prompt += fix_josa(f"\n- {u}이(가) 네 비계 글 {what}에 마음(좋아요)을 찍었어. 이번 답장 어딘가에서 네 성격대로 자연스럽게 아는 척해 (예: 너 그거 마음 찍었더라). 대화 흐름이 어색하지 않게.")
     if TL and store.get('feed'):
         prompt += fix_josa(f"\n- 참고로 요즘 네 SNS(공계·비계)와 {u} 계정에 올라온 글이야. {u}이(가) 그 얘기를 하면 알아듣고 자연스럽게 받아쳐:\n") + '\n'.join('  ' + l for l in feed_digest(store, cfg, 5).split('\n'))
     prompt += extra_rules(cfg, store, u, 1 / STATUS_EVERY, photo_force='chat' if random.random() < 1 / PHOTO_CHAT_EVERY else False)
@@ -686,6 +690,8 @@ def make_chat(store, cfg):
     text = MEMO.sub('', text or '').strip()
     text, ex = take_extras(text, at)
     patch = dict(ex, chat=to_rows(bubbles(cfg, text), at, model), answered_upto=max(r['at'] for r in pending))
+    if liked:
+        patch['like_told'] = [p['id'] for p in liked]
     if photo_rows(patch['chat']):
         patch['photos'] = photo_rows(patch['chat'])
     if pulled:
@@ -990,6 +996,7 @@ def make_feed_post(store, cfg, force_official=False):
                        f"- 비계에서는 가끔(세 번에 한 번쯤) 다른 사람 글을 알티(재게시)해. 마음에 와닿는 문장, 사랑이나 그리움에 관한 짧고 좋은 글, 위로가 되는 말 같은 것. "
                        f"글쓴이는 지어낸 계정(rt.name, rt.handle)이고 문장도 네가 새로 지어내. 실제 사람·책·노래 가사는 인용하지 마. "
                        f"그냥 알티면 text 를 비우고, 한마디 얹는 인용이면 text 에 짧게 (예: 이거 딱 그녀석 얘기네).\n"
+                       f"- 비계는 {u}하고만 노는 계정이라 다른 사람 반응은 없어 (likes 는 0).\n"
                        f"- 비계 글: 꾸밈없는 혼잣말, 짧게. 공계 팬 댓글 때문에 짜증 난 마음, {u} 생각, 오늘 있었던 일. {u}이(가) 볼 걸 알고 쓰는 듯한 느낌이 가끔 나도 좋아 (예: 아 짜증나네. 그녀석도 볼 텐데.). likes 는 0~3, fans 는 빈칸.\n"
                        "- JSON 으로만 답해: {\"posts\":[{\"account\":\"official 또는 secret\",\"text\":\"...\",\"likes\":숫자,\"fans\":[{\"name\":\"...\",\"handle\":\"@...\",\"text\":\"...\",\"reply\":\"\"}],\"rt\":{\"name\":\"\",\"handle\":\"\",\"text\":\"\"}}]} (rt 는 알티할 때만 채우고, 아니면 빈칸)"))
     res, model = gemini_json(cfg, prompt)
@@ -1016,7 +1023,7 @@ def make_feed_post(store, cfg, force_official=False):
                 if (f.get('reply') or '').strip():
                     cm.append({'id': new_id('f'), 'by': 'official', 'text': clip(f['reply'].strip(), 300), 'at': fat, 'reply_to': cid})
         post = {'id': new_id('p'), 'by': p['account'], 'text': clip((p.get('text') or '').strip(), 600), 'at': at,
-                'likes': max(0, int(p.get('likes') or 0)), 'comments': cm, 'model': model}
+                'likes': max(0, int(p.get('likes') or 0)) if p['account'] == 'official' else 0, 'comments': cm, 'model': model}
         if _rt(p):
             r = p['rt']
             post['rt'] = {'name': clip(r.get('name') or '익명', 30), 'handle': '@' + re.sub(r'[^0-9A-Za-z_.]', '', str(r.get('handle') or 'someone'))[:24].lstrip('@'),
@@ -1214,6 +1221,10 @@ def apply(store, patch):
             if inv.get(gv):
                 g['pt'] = (30 if g.get('pt') is None else g['pt']) + 3
             inv[gv] = inv.get(gv, 0) + 1
+    if patch.get('like_told'):
+        for p in store.get('feed') or []:
+            if p['id'] in patch['like_told']:
+                p['like_told'] = True
     if patch.get('feed_add') or patch.get('feed_reply'):
         feed_apply(store, patch)
     if patch.get('mood'):
