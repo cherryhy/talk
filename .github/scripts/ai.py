@@ -1131,7 +1131,7 @@ def maybe_auto_feed(store, cfg):
     patch = make_feed_post(store, cfg)
     if patch and C(cfg, 'feed_push'):
         p = patch['feed_add'][-1]
-        patch['push'] = {'title': C(cfg, 'ai_name'), 'body': ('🔒 비계' if p['by'] == 'secret' else '🌐 공계') + '에 새 글: ' + clip(p['text'], 60), 'tag': 'feed'}
+        patch['push'] = {'title': C(cfg, 'ai_name'), 'body': ('🔒 비계' if p['by'] == 'secret' else '🌐 공계') + '에 새 글을 올렸어요: ' + clip(p.get('text') or '(알티)', 60), 'tag': 'feed'}
     return patch
 
 
@@ -1317,6 +1317,15 @@ def main():
     else:
         mem = make_memory(store, cfg, force=True)
         patch = {'memory': mem} if mem else None
+    if patch and C(cfg, 'feed_push') and not patch.get('push'):        # 타임라인: 답글·새 글 알림
+        fr, fa = patch.get('feed_reply') or {}, patch.get('feed_add') or []
+        if fr.get('replies'):
+            r = fr['replies'][0]
+            more = f" 외 {len(fr['replies']) - 1}개" if len(fr['replies']) > 1 else ''
+            patch['push'] = {'title': C(cfg, 'ai_name'), 'body': ('🔒 비계' if r['account'] == 'secret' else '🌐 공계') + '로 답글을 남겼어요: ' + clip(r['text'], 50) + more, 'tag': 'feed'}
+        elif fa:
+            q = fa[-1]
+            patch['push'] = {'title': C(cfg, 'ai_name'), 'body': ('🔒 비계' if q['by'] == 'secret' else '🌐 공계') + '에 새 글을 올렸어요: ' + clip(q.get('text') or '(알티)', 60), 'tag': 'feed'}
     if patch and C(cfg, 'push_replies') and not patch.get('push'):     # 답장·편지·답글 알림 (설정에서 켰을 때)
         if patch.get('chat'):
             patch['push'] = {'title': C(cfg, 'ai_name'), 'body': clip(preview(patch['chat']), 90), 'tag': 'chat'}

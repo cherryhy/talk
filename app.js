@@ -1887,7 +1887,7 @@
       '<label class="toggle"><span>화면 위에 캐릭터 기분 보이기</span><input type="checkbox" class="sw" data-p="mood_on"' + (draft.mood_on ? ' checked' : '') + '></label>' +
       '<label class="toggle"><span>캐릭터가 가끔 상태 메시지 바꾸기</span><input type="checkbox" class="sw" data-p="status_on"' + (draft.status_on ? ' checked' : '') + '></label>' +
       (TL ? '<label class="toggle"><span>타임라인에 가끔 알아서 새 글 올리기</span><input type="checkbox" class="sw" data-p="feed_on"' + (draft.feed_on ? ' checked' : '') + '></label>' +
-        '<label class="toggle"><span>새 글 올라오면 알림</span><input type="checkbox" class="sw" data-p="feed_push"' + (draft.feed_push ? ' checked' : '') + '></label>' : '') +
+        '<label class="toggle"><span>타임라인 알림 (새 글 · 답글)</span><input type="checkbox" class="sw" data-p="feed_push"' + (draft.feed_push ? ' checked' : '') + '></label>' : '') +
       '<label class="toggle"><span>선톡 대신 가끔 부재중 전화 · 음성 메시지 (📞 통화도)</span><input type="checkbox" class="sw" data-p="call_on"' + (draft.call_on ? ' checked' : '') + '></label>' +
       '<label class="toggle"><span>선톡 때 가끔 사진 일기 보내기</span><input type="checkbox" class="sw" data-p="photo_diary_on"' + (draft.photo_diary_on ? ' checked' : '') + '></label>' +
       '<label class="toggle"><span>캐릭터도 가끔 가챠 뽑기 (자랑하거나 선물)</span><input type="checkbox" class="sw" data-p="gacha_ai_on"' + (draft.gacha_ai_on ? ' checked' : '') + '></label>' +
