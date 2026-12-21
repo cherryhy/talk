@@ -849,6 +849,7 @@
   function tlName(by, c) {
     if (by === 'fan') return '<b>' + esc(c.name || '익명') + '</b><span>' + esc(c.handle || '') + '</span>';
     var a = acc(by), lock = by === 'secret' ? '<svg class="tl-lock" viewBox="0 0 24 24" aria-label="비공개 계정"><path d="M7 10V7.5a5 5 0 0 1 10 0V10h1.2c.7 0 1.3.6 1.3 1.3v8.4c0 .7-.6 1.3-1.3 1.3H5.8c-.7 0-1.3-.6-1.3-1.3v-8.4c0-.7.6-1.3 1.3-1.3H7zm2.2 0h5.6V7.5a2.8 2.8 0 0 0-5.6 0V10z"/></svg>' : '';
+    if (by === 'official') lock = '<svg class="tl-check" viewBox="0 0 24 24" aria-label="인증된 계정"><path d="M12 1.8l2.4 1.8 3-.2 1 2.8 2.6 1.6-.7 2.9 1.2 2.7-2.3 1.9-.3 3-2.9.7-1.6 2.6-2.9-.9L9.6 22.4l-1.9-2.3-3-.3-.7-2.9-2.6-1.6.9-2.9L1.6 9.6l2.3-1.9.3-3 2.9-.7 1.6-2.6 2.9.9z" fill="#1d9bf0"/><path d="M7.5 12.2l3 3 6-6.2" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     return '<b>' + esc(a.name) + lock + '</b><span>' + esc(a.handle) + '</span>' + (by === 'mine' ? '<em class="tl-me">나</em>' : '');
   }
   function feedList() { return (store.feed || []).filter(function (p) { return p.by === tlView; }).slice().reverse(); }
