@@ -756,7 +756,7 @@
       setTimeout(function () { call.shown[call.queue.shift()] = 1; call.playing = false; paintCall(); }, 1300);
     }
     var said = rows.filter(function (r) { return callSaid(r) && (r.from === 'me' || call.shown[r.id]); });
-    var waiting = !en && (busyWith('chat') || call.queue.length || (call.view ? false : unanswered().some(function (r) { return r.incall === call.cid; })));
+    var waiting = !en && (busyWith('chat') || directBusy || call.queue.length || (call.view ? false : unanswered().some(function (r) { return r.incall === call.cid; })));
     var aiFirst = rows.filter(function (r) { return r.from === 'ai'; })[0];
     $('.cs-tm', el).textContent = en ? '통화 종료 · ' + durText(st.at, en.at) : !hasAi ? (call.failed ? '연결 실패 · 끊고 다시 걸어 주세요' : '신호 가는 중' + '...'.slice(0, Math.floor(Date.now() / 700) % 4) + (ageMs(st.at) > 70000 ? ' (조금 오래 걸려요)' : '')) : linking ? '통화 연결됨' : '통화 중 · ' + durText(call.linkAt ? new Date(call.linkAt).toISOString() : aiFirst.at);
     var box = $('.cs-lines', el), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
@@ -775,8 +775,10 @@
     openCallScreen(cid);
     renderChat(false);
     try {
-      await saveChat(function (d) { if (!d.chat.some(function (x) { return x.id === m.id; })) d.chat.push(m); }, '전화 걸기');
-      runChat();
+      var saving = saveChat(function (d) { if (!d.chat.some(function (x) { return x.id === m.id; })) d.chat.push(m); }, '전화 걸기');
+      if (directOn()) callDirect();            // 바로 부를 땐 저장을 기다리지 않고 같이 (더 빨리 받음)
+      await saving;
+      if (!directOn()) runChat();
     } catch (e) { store.chat = store.chat.filter(function (x) { return x.id !== m.id; }); closeCallScreen(); renderChat(); handleErr(e); }
   }
   async function callSay() {
@@ -787,7 +789,7 @@
     store.chat.push(m); paintCall();
     try {
       await saveChat(function (d) { if (!d.chat.some(function (x) { return x.id === m.id; })) d.chat.push(m); }, '통화');
-      clearTimeout(sendTimer); sendTimer = setTimeout(function () { sendTimer = null; runChat(); }, CALL_WAIT);
+      clearTimeout(sendTimer); sendTimer = setTimeout(function () { sendTimer = null; callReply(); }, directOn() ? 1800 : CALL_WAIT);
     } catch (e) { store.chat = store.chat.filter(function (x) { return x.id !== m.id; }); paintCall(); handleErr(e); }
   }
   async function endCall() {
@@ -959,6 +961,187 @@
     });
     renderFeed();
   }
+
+
+  // ---------------------------------------------------------------- ⚡ 폰에서 제미나이 바로 부르기 (1단계: 전화)
+  //   설정에 넣은 제미나이 키(암호화돼서 config 에 저장)로 GitHub 를 거치지 않고 바로 부름. 실패하면 예전처럼 GitHub 로.
+  var D_JOSA = [['이(가)', '이', '가'], ['은(는)', '은', '는'], ['을(를)', '을', '를'], ['와(과)', '과', '와'], ['아(야)', '아', '야']];
+  function dJosa(s) {
+    D_JOSA.forEach(function (j) {
+      s = s.split(j[0]).map(function (part, i, arr) { return part; }).reduce(function (acc, part, i) {
+        if (i === 0) return part;
+        var ch = acc.slice(-1), code = ch.charCodeAt(0) - 0xAC00;
+        var josa = (code >= 0 && code < 11172) ? (code % 28 ? j[1] : j[2]) : j[0];
+        return acc + josa + part;
+      }, '');
+    });
+    return s;
+  }
+  function dNames(s) { return dJosa(String(s || '').split('{ai}').join(aiName()).split('{user}').join(cfg.user_name || '나')); }
+  var D_OOC = /\*\s*OOC\s*[:：]\s*([\s\S]*?)\s*\*/gi;
+  function dSystem() {
+    var pr = cfg.prompt || {}, parts = [];
+    [['character', ''], ['user', '{user}에 대해'], ['examples', '말투 예시'], ['rules', '절대 규칙']].forEach(function (x) {
+      var v = String(pr[x[0]] || '').trim(); if (v) parts.push((x[1] ? dNames(x[1]) + '\n' : '') + dNames(v));
+    });
+    parts.push(dNames('형식 규칙\n- 지금은 {ai}이(가) {user}와(과) 휴대폰 메신저로 대화하는 상황이야.\n- 행동 묘사(*…*, (웃음) 같은 괄호)는 쓰지 말고, 실제로 보낼 말만 써.\n- 아래 [대화] 안의 [시각] 표시는 참고용이야. 답에는 시각을 붙이지 마.'));
+    var ooc = [];
+    store.chat.forEach(function (r) { if (r.from === 'me') String(r.text || '').replace(D_OOC, function (_, m) { if (m.trim()) ooc.push(m.trim()); return ''; }); });
+    if (ooc.length) parts.push(dNames('{user}의 지시 (OOC · 대화 밖에서 남긴 지시. 여기에 대답하거나 언급하지 말고, 모든 답에 그대로 따를 것. 서로 겹치면 나중 것 우선)\n') + ooc.map(function (t) { return '- ' + t; }).join('\n'));
+    return parts.join('\n\n');
+  }
+  function dView() {
+    return store.chat.map(function (r) {
+      var t = String(r.text || '').replace(D_OOC, '').trim();
+      return Object.assign({}, r, { text: t });
+    }).filter(function (r) { return !(r.from === 'me' && !r.text && !r.img && !r.sticker && !r.card && !r.call); });
+  }
+  function dHistory() {
+    var n = +cfg.history || 30, days = +cfg.history_days || 3, u = cfg.user_name || '나', a = aiName();
+    var cut = new Date(Date.now() - days * 864e5).toISOString().slice(0, 19), v = dView();
+    var rows = v.filter(function (r) { return new Date(Date.parse(r.at)).toISOString().slice(0, 19) >= cut; }).slice(-n);
+    if (!rows.length) rows = v.slice(-6);
+    var lab = {}; (STK || []).forEach(function (x) { lab[x.id] = x.label; });
+    return rows.map(function (r) {
+      var t = '[' + r.at.slice(5, 16).replace('T', ' ') + '] ' + (r.from === 'ai' ? a : u) + ': ', c = r.card;
+      if (r.img) t += '(사진을 보냄) ' + (r.text || '');
+      else if (r.sticker) t += '(이모티콘: ' + (lab[r.sticker] || r.sticker) + ') ' + (r.text || '');
+      else if (r.call === 'missed') t += dJosa('(전화를 걸었는데 ' + u + '이(가) 안 받음)');
+      else if (r.call === 'vm') t += '(음성 메시지를 남김: ' + r.text + ')';
+      else if (r.call === 'start') t += '(전화를 걺 — 통화 시작)';
+      else if (r.call === 'end') t += '(전화를 끊음 — 통화 끝)';
+      else if (r.incall) t += (r.sfx ? '[통화 너머 소리] ' : '[통화 중 말] ') + r.text;
+      else if (c && r.from === 'ai') t += c.miss ? '(가챠를 뽑았는데 꽝이 나옴)' : '(가챠를 뽑았는데 \'' + (c.name || '') + '\'이(가) 나옴)';
+      else if (c) t += '(가챠에서 뽑은 \'' + (c.name || '') + '\'을(를) 보여 줌) ' + (r.text || '');
+      else t += r.text;
+      var e = r.from === 'me' ? r.react_ai : r.react_me;
+      if (e) t += '  ← ' + dJosa((r.from === 'me' ? a : u) + '이(가)') + ' 이 메시지에 ' + e + ' 반응을 남김';
+      return t.trim();
+    }).join('\n');
+  }
+  function dDday(day) {
+    var s = String(cfg.anniv_start || '').trim(); if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+    return Math.round((Date.parse(day + 'T00:00:00Z') - Date.parse(s + 'T00:00:00Z')) / 864e5) + 1;
+  }
+  function dSpecial(day) {
+    var out = [], n = dDday(day), md = day.slice(5), s = String(cfg.anniv_start || '').trim();
+    if (n && n > 1 && n % 100 === 0) out.push('사귄 지 ' + n + '일째 되는 날');
+    if (n && n > 1 && s.slice(5) === md) out.push('사귄 지 ' + (+day.slice(0, 4) - +s.slice(0, 4)) + '주년');
+    if (String(cfg.bday_user || '').trim() === md) out.push(dJosa((cfg.user_name || '나') + '의 생일'));
+    if (String(cfg.bday_ai || '').trim() === md) out.push(dJosa(aiName() + '의 생일 (네 생일)'));
+    return out;
+  }
+  function dTodayNote(day) {
+    var n = dDday(day), sp = dSpecial(day), bits = [];
+    if (n && n > 0) bits.push('사귄 지 ' + n + '일째');
+    if (sp.length) bits.push('오늘은 ' + sp.join(', ') + '!');
+    for (var k = 1; k < 8; k++) {
+      var past = new Date(Date.parse(day + 'T00:00:00Z') - k * 864e5).toISOString().slice(0, 10);
+      dSpecial(past).forEach(function (x) { if (sp.indexOf(x) < 0) bits.push(x + ' → ' + (+past.slice(5, 7)) + '월 ' + (+past.slice(8)) + '일, ' + k + '일 전에 이미 지났어. 오늘은 그날이 아니야'); });
+    }
+    return bits.length ? ' (' + bits.join(' · ') + ')' : '';
+  }
+  function dDateLabel(day) { var d = new Date(day + 'T00:00:00Z'); return d.getUTCFullYear() + '년 ' + (d.getUTCMonth() + 1) + '월 ' + d.getUTCDate() + '일 ' + '일월화수목금토'[d.getUTCDay()] + '요일'; }
+  function directKeys() { return (cfg.direct_keys || []).map(function (k) { return String(k || '').trim(); }).filter(Boolean); }
+  function directOn() { return cfg.direct_on !== false && directKeys().length > 0; }
+  async function geminiDirect(system, prompt, o) {
+    o = o || {};
+    var mm = cfg.models || {}, list = [].concat(mm.light || [], mm.main || []).map(function (x) { return String(x || '').trim(); }).filter(Boolean);
+    list = list.filter(function (x, i) { return list.indexOf(x) === i; });
+    var errs = [];
+    for (var i = 0; i < list.length; i++) {
+      var keys = directKeys();
+      for (var k = 0; k < keys.length; k++) {
+        var body = { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: { temperature: +cfg.temperature || 0.95, maxOutputTokens: o.max || 2048, thinkingConfig: { thinkingLevel: 'low' } } };
+        for (var tries = 0; tries < 2; tries++) {
+          var ctl = new AbortController(), tm = setTimeout(function () { ctl.abort(); }, o.timeout || 25000);
+          try {
+            var r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(list[i]) + ':generateContent', {
+              method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': keys[k] }, body: JSON.stringify(body) });
+            clearTimeout(tm);
+            if (r.ok) {
+              var j = await r.json(), c = ((j.candidates || [])[0] || {}).content || {};
+              var txt = (c.parts || []).filter(function (p) { return !p.thought; }).map(function (p) { return p.text || ''; }).join('').trim();
+              if (txt) return { text: txt, model: list[i] };
+              errs.push(list[i] + ': 빈 답'); break;
+            }
+            var msg = ''; try { msg = (await r.text()).slice(0, 200); } catch (e) {}
+            if (r.status === 400 && /think/i.test(msg) && body.generationConfig.thinkingConfig) { delete body.generationConfig.thinkingConfig; continue; }
+            errs.push(list[i] + ': HTTP ' + r.status);
+            if (r.status === 503 && tries === 0) { await sleep(2500); continue; }
+            break;
+          } catch (e) { clearTimeout(tm); errs.push(list[i] + ': ' + (e.name === 'AbortError' ? '느림' : e.message)); break; }
+        }
+        if (errs.length && /느림|503/.test(errs[errs.length - 1])) break;     // 모델이 느리거나 붐비면 키 말고 다음 모델로
+      }
+    }
+    var er = new Error('제미나이를 바로 부르지 못했어요 (' + errs.slice(-2).join(' / ') + ')'); er.direct = true; throw er;
+  }
+  var D_MOODISH = /^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F\u200D]{1,4}\s*[가-힣]{1,4}(\s[가-힣]{1,4})?$/u;
+  var D_LINE = function (key) { return new RegExp('^[ \\t]*[`*_\\[(]*[ \\t]*(?:' + key + ')[ \\t]*[`*_\\])]*[ \\t]*[:：].*$', 'gm'); };
+  function callLines(text, cid, model, at) {
+    text = String(text || '');
+    ['반응', '기분', '상태(?:[ \\t]*메시지)?', '(?:비밀[ \\t]*)?메모', '가챠', '선물'].forEach(function (k) { text = text.replace(D_LINE(k), ''); });
+    text = text.replace(/\[\s*이모티콘\s*[:：][^\]]*\]/g, '');
+    var name = aiName().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), rows = [];
+    text.split(/\n+/).forEach(function (l) {
+      l = l.trim().replace(new RegExp('^' + name + '\\s*[:：]\\s*'), '').trim().replace(/^["“”]+|["“”]+$/g, '').trim();
+      l = l.replace(/\*([^*\n]+)\*/g, '($1)');
+      if (!l || D_MOODISH.test(l)) return;
+      l.split(/(\([^()\n]{1,60}\))/).forEach(function (part) {
+        part = part.trim(); if (!part || /^\(\s*사진/.test(part)) return;
+        var sfx = part.charAt(0) === '(' && part.slice(-1) === ')';
+        var t = sfx ? part.slice(1, -1).trim().replace(/\.+$/, '') + '.' : part;
+        var row = { id: uid('a'), from: 'ai', text: t, at: at, model: model, incall: cid, direct: true };
+        if (sfx) row.sfx = true;
+        rows.push(row);
+      });
+    });
+    return rows.slice(0, 6);
+  }
+  var directBusy = false;
+  async function callDirect() {
+    var cid = call.cid; if (!cid || directBusy) return;
+    var upto = store.answered_upto || '';
+    var pending = store.chat.filter(function (r) { return r.from === 'me' && r.incall === cid && r.at > upto && r.call !== 'end'; });
+    if (!pending.length) return;
+    directBusy = true; paintCall();
+    try {
+      var u = cfg.user_name || '나', now = new Date(), day = stamp().slice(0, 10), hm2 = stamp().slice(11, 16);
+      var first = pending.some(function (r) { return r.call === 'start'; });
+      var prompt = dJosa('지금은 ' + dDateLabel(day) + ' ' + hm2 + dTodayNote(day) + '. ') +
+        (first ? dJosa(u + '이(가) 방금 너한테 전화를 걸었어. 네가 받았어. 먼저 말을 꺼내.\n\n') : dJosa(u + '와(과) 전화 통화 중이야. ' + u + '이(가) 방금 한 말에 이어서 말해.\n\n')) +
+        '# 기억\n' + (((store.memory || {}).summary) || '(아직 없음)') + '\n\n' +
+        '# 대화 (마지막이 방금 한 말)\n' + dHistory() + '\n\n' +
+        '# 쓰는 법 (전화 통화)\n' +
+        '- 문자가 아니라 전화로 말하는 거야. 실제로 소리 내어 말하듯이, 자연스러운 구어체로.\n' +
+        '- 한 번에 1~3문장. 한 줄에 한 문장씩 줄을 바꿔. 길게 연설하지 마.\n' +
+        '- 이모티콘, 사진, 이모지는 쓰지 마. 기분 표시 줄도 쓰지 마.\n' +
+        '- 가끔(한 번에 0~2개) 전화 너머로 들리는 목소리 톤이나 소리를 괄호 한 줄로 따로 써. 듣는 사람 입장의 짧은 묘사로, 마침표로 끝내 (예: (기분이 좋아 보이는 목소리다.) (부스럭 소리가 난다.) (작게 웃는 소리가 들린다.) (멀리서 바람 소리가 난다.)). 매번 쓰진 말고 어울릴 때만.\n' +
+        dJosa('- 상대 목소리나 주변 소리(바람, 눈, 사람들 소리)에 반응해도 좋아. ' + u + '이(가) 끊자고 하면 너답게 아쉬워하며 인사해.');
+      var res = await geminiDirect(dSystem(), prompt, { max: 2048, timeout: 25000 });
+      var at = stamp(), rows = callLines(res.text, cid, res.model, at);
+      if (!rows.length) throw new Error('빈 답');
+      var top = pending.map(function (r) { return r.at; }).sort().pop();
+      store.chat = store.chat.concat(rows); store.answered_upto = top > (store.answered_upto || '') ? top : store.answered_upto;
+      paintCall(); renderChat(false);
+      await saveChat(function (d) {
+        var have = {}; d.chat.forEach(function (x) { have[x.id] = 1; });
+        rows.forEach(function (x) { if (!have[x.id]) d.chat.push(x); });
+        if (top > (d.answered_upto || '')) d.answered_upto = top;
+      }, '통화 (바로)');
+    } catch (e) {
+      console.log('[바로 부르기 실패 → GitHub 로]', e.message);
+      directBusy = false;
+      toast('⚡ 바로 연결이 안 돼서 천천히 연결할게요', 2200);
+      runChat.fallback = true; runChat();
+      return;
+    } finally { directBusy = false; paintCall(); }
+    var more = store.chat.some(function (r) { return r.from === 'me' && r.incall === cid && r.at > (store.answered_upto || '') && r.call !== 'end'; });
+    if (more) callDirect();
+  }
+  function callReply() { if (directOn()) callDirect(); else runChat(); }
 
   // ---------------------------------------------------------------- 가챠 (포인트 · 뽑기 · 도감)
   //   전부 data/chat.json 의 gacha 칸에 (암호화돼서) 저장. AI 는 카드를 보여 줄 때만 부름.
@@ -1151,6 +1334,8 @@
   async function runChat() {
     clearTimeout(sendTimer); sendTimer = null;
     if (!unanswered().length) return;
+    if (directOn() && (directBusy || unanswered().every(function (r) { return r.incall; })) && !runChat.fallback) return;   // 통화는 폰에서 바로 (GitHub 와 겹치지 않게)
+    runChat.fallback = false;
     renderChat();
     var r = await requestAI('chat');
     if (r !== 'success' && call && call.cid) { call.failed = true; paintCall(); }
@@ -1324,7 +1509,7 @@
   function getPath(o, p) { return p.split('.').reduce(function (a, k) { return a == null ? a : a[k]; }, o); }
   function setPath(o, p, v) { var ks = p.split('.'), last = ks.pop(); ks.forEach(function (k) { if (typeof o[k] !== 'object' || o[k] === null) o[k] = {}; o = o[k]; }); o[last] = v; }
   var FIELDS = ['ai_name', 'user_name', 'timezone', 'ai_photo', 'prompt.character', 'prompt.user', 'prompt.examples', 'prompt.rules', 'prompt.chat', 'prompt.letter', 'prompt.reply', 'prompt.photo',
-    'models.main', 'models.light', 'think.chat', 'think.letter', 'temperature', 'max_bubbles', 'one_sentence', 'max_chat_replies_per_day', 'max_letter_replies',
+    'direct_keys', 'models.main', 'models.light', 'think.chat', 'think.letter', 'temperature', 'max_bubbles', 'one_sentence', 'max_chat_replies_per_day', 'max_letter_replies',
     'memory_every', 'memory_chars', 'history', 'history_days', 'nudge_on', 'nudge_hours', 'nudge_per_day', 'push_replies', 'react_on', 'sticker_on', 'anniv_start', 'bday_user', 'bday_ai', 'memo_on', 'gacha_ai_on', 'mood_on', 'status_on', 'photo_diary_on', 'call_on', 'feed_on', 'feed_push'];
   function changed() { return FIELDS.filter(function (p) { return JSON.stringify(getPath(draft, p)) !== JSON.stringify(getPath(orig, p)); }); }
   function settingsDirty() { return !!(orig && draft && changed().length); }
@@ -1369,6 +1554,8 @@
       ta('prompt.photo', '사진 규칙', "AI가 (사진: 설명) 카드를 보내는 규칙. 아예 안 보내게 하려면 '사진은 보내지 마.'", { ph: PROMPT_DEF.photo }) + '</div>';
     h += '<div class="sec"><h3>AI</h3><p class="desc">Google AI Studio의 모델 목록에서 이름을 복사해 넣으세요. 한 줄에 하나, 위에서부터 시도해요 (틀리거나 한도가 차면 다음 줄).</p>' +
       '<div class="field"><label>편지용 모델</label><textarea data-p="models.main" data-lines="1" placeholder="모델 이름">' + esc((draft.models.main || []).join('\n')) + '</textarea></div>' +
+      '<div class="field"><label>⚡ 폰에서 바로 부를 제미나이 키</label><textarea data-p="direct_keys" data-lines="1" placeholder="AQ.… (한 줄에 하나, 예비 키는 아랫줄)">' + esc((draft.direct_keys || []).join('\n')) + '</textarea>' +
+        '<p class="hint">넣으면 전화가 GitHub 를 거치지 않고 바로 연결돼서 훨씬 빨라요. 열쇠로 잠가서 저장돼요. 비우면 예전처럼 GitHub 로.</p></div>' +
       '<div class="field"><label>메시지용 모델</label><textarea data-p="models.light" data-lines="1" placeholder="모델 이름 (메시지·답글·기억 정리)">' + esc((draft.models.light || []).join('\n')) + '</textarea></div>' +
       '<div class="field"><div class="lab">생각 단계 · 메시지</div>' + seg('think.chat', THINK) + '</div>' +
       '<div class="field"><div class="lab">생각 단계 · 편지</div>' + seg('think.letter', THINK) + '<div class="hint">높을수록 깊지만 느리고 무료 한도를 빨리 써요.</div></div>' +
