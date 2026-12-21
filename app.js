@@ -2183,9 +2183,20 @@
   }
 
   // ---------------------------------------------------------------- 시작
-  var lastVis = 0;
+  var lastVis = 0, bgSent = 0;
+  // 앱을 내리면 폰은 잠들어서 '바로 답장'을 못 끝냄 → 답 못 받은 톡이 있으면 GitHub 에 맡겨 둠 (돌아와서 둘 다 답해도 하나만 남음)
+  function handOff() {
+    if (!Core.token() || Date.now() - bgSent < 60000) return;
+    var waitingMsg = unanswered().some(function (r) { return !r.incall; });
+    var waitingFeed = TL && (store.feed || []).some(waitingOn);
+    if (!waitingMsg && !waitingFeed) return;
+    if (waitingMsg && (sendTimer || D_CHAT_BUSY || !busyWith('chat'))) { clearTimeout(sendTimer); sendTimer = null; Core.dispatchNow('chat'); bgSent = Date.now(); }
+    if (waitingFeed && !busyWith('feed')) { Core.dispatchNow('feed'); bgSent = Date.now(); }
+  }
+  window.addEventListener('pagehide', handOff);
   document.addEventListener('visibilitychange', function () {
-    if (document.hidden || !Core.token() || !Core.keyText() || AI.running) return;
+    if (document.hidden) return handOff();
+    if (!Core.token() || !Core.keyText() || AI.running) return;
     if (Date.now() - lastVis < 3000) return; lastVis = Date.now();
     reload(true);
   });

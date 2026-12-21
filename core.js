@@ -163,6 +163,17 @@
 
     // ---------------------------------------------------------------- AI 실행 (GitHub Actions)
     // mode: chat | letter | reply | memory. 끝날 때까지 기다림 → 'success' | 'failure' | 'timeout'
+    // 앱이 백그라운드로 갈 때: 기다리지 않고 GitHub 에 '답장 만들어 줘'만 던짐 (keepalive 라 화면이 꺼져도 요청은 끝까지 감)
+    function dispatchNow(mode) {
+        try {
+            if (!token()) return;
+            fetch(API + OWNER + '/' + REPO + '/actions/workflows/' + WORKFLOW + '/dispatches', {
+                method: 'POST', keepalive: true, cache: 'no-store',
+                headers: { Authorization: 'Bearer ' + token(), Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ref: BRANCH, inputs: { mode: mode } })
+            }).catch(function () {});
+        } catch (e) {}
+    }
     async function runAI(mode, inputs) {
         var wf = '/actions/workflows/' + WORKFLOW;
         var before = {}, list = wf + '/runs?event=workflow_dispatch&per_page=30';
@@ -195,7 +206,7 @@
         repo: function () { return OWNER + '/' + REPO; },
         token: token, keyText: keyText, newKey: newKey,
         seal: seal, unseal: unseal, b64: b64, unb64: unb64,
-        api: api, readJSON: readJSON, modifyJSON: modifyJSON,
+        api: api, readJSON: readJSON, modifyJSON: modifyJSON, dispatchNow: dispatchNow,
         uploadImage: uploadImage, imageURL: imageURL,
         runAI: runAI, reloadUntilChanged: reloadUntilChanged
     };
