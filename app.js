@@ -133,6 +133,7 @@
     if (id === 'tabChat') scrollBottom();
     if (id === 'tabGacha') renderGacha();
     if (id === 'tabFeed') renderFeed();
+
   }
   $$('.tabs button').forEach(function (b) { b.addEventListener('click', function () { goTab(b.dataset.tab); }); });
 
@@ -842,10 +843,13 @@
   }
   function shortNum(n) { n = +n || 0; return n >= 1e4 ? (n / 1e4).toFixed(n >= 1e5 ? 0 : 1).replace(/\.0$/, '') + '만' : n >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, '') + '천' : String(n); }
   function tlAv(by, c) {
-    if (by === 'official' && TL && TL.official && TL.official.avatar) return '<i class="tl-av official" style="background-image:url(\'' + esc(TL.official.avatar) + '\')"></i>';
-    if (by === 'secret' && TL && TL.secret && TL.secret.avatar === 'default') return '<i class="tl-av secret blank"></i>';
-    if (by === 'official' || by === 'secret') return '<i class="tl-av av ' + by + '" data-ai="1"></i>';
-    if (by === 'mine') return '<i class="tl-av me">' + esc((acc('mine').name || '나').slice(0, 1)) + '</i>';
+    if (by === 'official' || by === 'secret' || by === 'mine') {
+      var u = tlAvURL(by);
+      if (u) return '<i class="tl-av ' + by + ' pic" style="background-image:url(\'' + u + '\')"></i>';
+      if (by === 'secret') return '<i class="tl-av secret blank"></i>';
+      if (by === 'official') return '<i class="tl-av av official" data-ai="1"></i>';
+      return '<i class="tl-av me">' + esc((acc('mine').name || '나').slice(0, 1)) + '</i>';
+    }
     var R = seeded((c && c.handle) || 'f'); return '<i class="tl-av fan">' + FAN_E[Math.floor(R() * FAN_E.length)] + '</i>';
   }
   function tlName(by, c) {
@@ -854,6 +858,24 @@
     if (by === 'official') lock = '<svg class="tl-check" viewBox="0 0 24 24" aria-label="인증된 계정"><path d="M12 1.8l2.4 1.8 3-.2 1 2.8 2.6 1.6-.7 2.9 1.2 2.7-2.3 1.9-.3 3-2.9.7-1.6 2.6-2.9-.9L9.6 22.4l-1.9-2.3-3-.3-.7-2.9-2.6-1.6.9-2.9L1.6 9.6l2.3-1.9.3-3 2.9-.7 1.6-2.6 2.9.9z" fill="#1d9bf0"/><path d="M7.5 12.2l3 3 6-6.2" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     return '<b>' + esc(a.name) + lock + '</b><span>' + esc(a.handle) + '</span>' + (by === 'mine' ? '<em class="tl-me">나</em>' : '');
   }
+  var tlPics = {};                              // 계정별 프사 (설정에 암호화된 사진 경로 → 화면용 주소)
+  function tlAvURL(by) {
+    var path = cfg['tl_av_' + by]; if (!path) return '';
+    var c = tlPics[by];
+    if (c && c.path === path) return c.url || '';
+    tlPics[by] = { path: path, url: '' };
+    Core.imageURL(path).then(function (u) { if (tlPics[by].path === path) { tlPics[by].url = u || ''; renderFeed(); } }).catch(function () {});
+    return '';
+  }
+  async function setTlAvatar(by, file) {
+    try {
+      var path = '';
+      if (file) { toast('사진 올리는 중…', 8000); path = (await Core.uploadImage(file, 'profile')).path; }
+      await track(Core.modifyJSON(CONFIG, {}, function (d) { d['tl_av_' + by] = path; }, '타임라인 프사'));
+      cfg['tl_av_' + by] = path; delete tlPics[by];
+      toast(file ? '프사를 바꿨어요' : '기본 프사로 돌렸어요'); renderFeed();
+    } catch (e) { handleErr(e); }
+  }
   function feedList() { return (store.feed || []).filter(function (p) { return p.by === tlView; }).slice().reverse(); }
   function waitingOn(p) { return (p.by === 'mine' && !p.seen) || (p.comments || []).some(function (c) { return c.by === 'mine' && !c.replied; }); }
   function renderFeed() {
@@ -861,7 +883,11 @@
     $$('.tl-seg button').forEach(function (x) { x.classList.toggle('on', x.dataset.tl === tlView); });
     $('#tabFeed').classList.toggle('dark', tlView === 'secret');
     var list = feedList(), loading = busyWith('feedpost') || (busyWith('feed') && !(store.feed || []).some(waitingOn));
-    var h = loading ? '<p class="tl-load">✨ ' + esc(aiName()) + iga(aiName()) + ' 새 글을 쓰는 중…</p>' : '';
+
+
+    var h = '<div class="tl-prof">' + tlAv(tlView) + '<div class="tl-pn">' + tlName(tlView).replace('<em class="tl-me">나</em>', '') + '</div>' +
+      '<button class="tl-pbtn" data-pic="1">📷 프사</button>' + (cfg['tl_av_' + tlView] ? '<button class="tl-pbtn" data-picdel="1">기본</button>' : '') + '</div>';
+    h += loading ? '<p class="tl-load">✨ ' + esc(aiName()) + iga(aiName()) + ' 새 글을 쓰는 중…</p>' : '';
     if (!list.length) h += '<p class="empty" style="margin-top:28%">' + (tlView === 'mine' ? '아직 내 글이 없어요<br>✏️를 눌러 글을 써 보세요' : '아직 글이 없어요<br>✨를 누르면 새 글을 불러와요') + '</p>';
     list.forEach(function (p) {
       var cms = p.comments || [], open = tlOpen === p.id || cms.length <= 6;
@@ -886,6 +912,11 @@
     $$('#tlBody [data-ai]').forEach(paintAvatar);
   }
   function feedClick(e) {
+    if (e.target.closest('[data-pic]')) {
+      var fi = document.createElement('input'); fi.type = 'file'; fi.accept = 'image/*';
+      var who = tlView; fi.onchange = function () { if (fi.files[0]) setTlAvatar(who, fi.files[0]); }; fi.click(); return;
+    }
+    if (e.target.closest('[data-picdel]')) return setTlAvatar(tlView, null);
     var art = e.target.closest('.tl-post'); if (!art) return;
     var p = (store.feed || []).filter(function (x) { return x.id === art.dataset.pid; })[0]; if (!p) return;
     if (e.target.closest('[data-more]')) { tlOpen = p.id; return renderFeed(); }
