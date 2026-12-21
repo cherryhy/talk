@@ -958,7 +958,7 @@ def feed_digest(store, cfg, n=8):
 
 def gemini_json(cfg, prompt, kind='light'):
     text, model = gemini(models(cfg, kind), system_prompt(cfg), prompt, temperature=float(C(cfg, 'temperature')),
-                         think_level='low', max_tokens=4096, timeout=100, as_json=True)
+                         think_level='low', max_tokens=4096, timeout=50, as_json=True)     # 느린 모델은 50초에 끊고 다음으로
     m = re.search(r'\{.*\}', text or '', re.S)
     try:
         return json.loads(m.group(0) if m else text), model

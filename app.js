@@ -132,7 +132,7 @@
     if (id === 'tabSettings' && !settingsDirty()) renderSettings();
     if (id === 'tabChat') scrollBottom();
     if (id === 'tabGacha') renderGacha();
-    if (id === 'tabFeed') renderFeed();
+    if (id === 'tabFeed') { renderFeed(); if (!busyWith('feed')) feedKick(); }
 
   }
   $$('.tabs button').forEach(function (b) { b.addEventListener('click', function () { goTab(b.dataset.tab); }); });
@@ -947,7 +947,17 @@
   }
   function feedReplySoon() {                   // 여러 개 달면 모아서 한 번에
     clearTimeout(tlTimer);
-    tlTimer = setTimeout(function () { if (!busyWith('feed')) requestAI('feed').then(afterFeed); renderFeed(); }, 4000);
+    tlTimer = setTimeout(feedKick, 2500);
+  }
+  function feedQueued() { return AI.queue.some(function (j) { return j.mode === 'feed'; }); }
+  function feedKick() {                        // 답 못 받은 댓글·글이 있으면 (이미 줄 서 있는 게 없을 때) 세가를 부름 → 끝나고 또 남았으면 한 번 더
+    clearTimeout(tlTimer);
+    if (!TL || feedQueued() || !(store.feed || []).some(waitingOn)) return;
+    requestAI('feed').then(function (r) {
+      afterFeed(r);
+      if (r === 'success' && (store.feed || []).some(waitingOn) && !feedQueued()) setTimeout(feedKick, 1000);
+    });
+    renderFeed();
   }
 
   // ---------------------------------------------------------------- 가챠 (포인트 · 뽑기 · 도감)
