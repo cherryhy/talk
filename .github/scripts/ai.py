@@ -939,7 +939,9 @@ def feed_digest(store, cfg, n=8):
     lab = {'official': '공계', 'secret': '비계', 'mine': f'{u} 계정'}
     out = []
     for p in (store.get('feed') or [])[-n:]:
-        line = f"[{p['at'][5:16].replace('T', ' ')}] ({lab.get(p['by'], p['by'])}) {clip(p.get('text') or '', 120)}"
+        rt = p.get('rt')
+        body = (f"알티 — {rt.get('handle')}: {clip(rt.get('text') or '', 90)}" + (f" / 한마디: {clip(p.get('text') or '', 60)}" if p.get('text') else '')) if rt else clip(p.get('text') or '', 120)
+        line = f"[{p['at'][5:16].replace('T', ' ')}] ({lab.get(p['by'], p['by'])}) {body}"
         mine = [c for c in p.get('comments') or [] if c.get('by') in ('mine', 'official', 'secret')]
         for c in mine[-3:]:
             who = u if c['by'] == 'mine' else ('네 공계' if c['by'] == 'official' else '네 비계')
@@ -985,13 +987,19 @@ def make_feed_post(store, cfg, force_official=False):
                        f"- 공계 글에는 팬·시민·동료가 단 댓글 fans 를 3~5개. 사람마다 말투를 다르게, name 은 그럴듯한 닉네임, handle 은 @로 시작하는 영어 아이디. "
                        f"그중 1~2개는 너한테 대놓고 추파를 던지는 댓글(외모 칭찬, 밥 먹자, 연락처 등). 다른 팬은 '요즘 달라졌다', '진심인 여자 생긴 듯' 하고 수군거려도 좋아.\n"
                        f"- 추파 댓글에는 네가 공계로 짧고 딱딱하게 선을 긋는 답글 reply 를 달아 (예: 이제 그런 거 안 합니다.). 답글 안 다는 댓글은 reply 를 빈칸으로.\n"
+                       f"- 비계에서는 가끔(세 번에 한 번쯤) 다른 사람 글을 알티(재게시)해. 마음에 와닿는 문장, 사랑이나 그리움에 관한 짧고 좋은 글, 위로가 되는 말 같은 것. "
+                       f"글쓴이는 지어낸 계정(rt.name, rt.handle)이고 문장도 네가 새로 지어내. 실제 사람·책·노래 가사는 인용하지 마. "
+                       f"그냥 알티면 text 를 비우고, 한마디 얹는 인용이면 text 에 짧게 (예: 이거 딱 그녀석 얘기네).\n"
                        f"- 비계 글: 꾸밈없는 혼잣말, 짧게. 공계 팬 댓글 때문에 짜증 난 마음, {u} 생각, 오늘 있었던 일. {u}이(가) 볼 걸 알고 쓰는 듯한 느낌이 가끔 나도 좋아 (예: 아 짜증나네. 그녀석도 볼 텐데.). likes 는 0~3, fans 는 빈칸.\n"
-                       "- JSON 으로만 답해: {\"posts\":[{\"account\":\"official 또는 secret\",\"text\":\"...\",\"likes\":숫자,\"fans\":[{\"name\":\"...\",\"handle\":\"@...\",\"text\":\"...\",\"reply\":\"\"}]}]}"))
+                       "- JSON 으로만 답해: {\"posts\":[{\"account\":\"official 또는 secret\",\"text\":\"...\",\"likes\":숫자,\"fans\":[{\"name\":\"...\",\"handle\":\"@...\",\"text\":\"...\",\"reply\":\"\"}],\"rt\":{\"name\":\"\",\"handle\":\"\",\"text\":\"\"}}]} (rt 는 알티할 때만 채우고, 아니면 빈칸)"))
     res, model = gemini_json(cfg, prompt)
     if not res:
         return None
     posts, base = [], now()
-    lst = [p for p in (res.get('posts') or []) if p.get('text') and p.get('account') in ('official', 'secret')]
+    def _rt(p):
+        r = p.get('rt') or {}
+        return (r.get('text') or '').strip() and p.get('account') == 'secret'
+    lst = [p for p in (res.get('posts') or []) if (p.get('text') or _rt(p)) and p.get('account') in ('official', 'secret')]
     if not with_off:
         lst = [p for p in lst if p['account'] == 'secret']
     for i, p in enumerate(lst[:3]):
@@ -1007,8 +1015,13 @@ def make_feed_post(store, cfg, force_official=False):
                            'text': clip(f['text'], 300), 'at': fat})
                 if (f.get('reply') or '').strip():
                     cm.append({'id': new_id('f'), 'by': 'official', 'text': clip(f['reply'].strip(), 300), 'at': fat, 'reply_to': cid})
-        posts.append({'id': new_id('p'), 'by': p['account'], 'text': clip(p['text'].strip(), 600), 'at': at,
-                      'likes': max(0, int(p.get('likes') or 0)), 'comments': cm, 'model': model})
+        post = {'id': new_id('p'), 'by': p['account'], 'text': clip((p.get('text') or '').strip(), 600), 'at': at,
+                'likes': max(0, int(p.get('likes') or 0)), 'comments': cm, 'model': model}
+        if _rt(p):
+            r = p['rt']
+            post['rt'] = {'name': clip(r.get('name') or '익명', 30), 'handle': '@' + re.sub(r'[^0-9A-Za-z_.]', '', str(r.get('handle') or 'someone'))[:24].lstrip('@'),
+                          'text': clip(r['text'].strip(), 400), 'likes': random.randint(800, 60000)}
+        posts.append(post)
     if not posts:
         return None
     print(f"[타임라인] 새 글 {len(posts)}개 (공계 {sum(p['by'] == 'official' for p in posts)})")
@@ -1040,7 +1053,8 @@ def make_feed_reply(store, cfg):
         if kind == 'post':
             blocks.append(f"[target={p['id']}] {u}이(가) 자기 계정에 새 글을 올렸어: \"{p['text']}\"\n  댓글:\n{thread or '    (없음)'}")
         else:
-            blocks.append(f"[target={c['id']}] {lab[p['by']]} 글 \"{clip(p['text'], 150)}\"에 {u}이(가) 댓글을 달았어: \"{c['text']}\"\n  지금까지 댓글:\n{thread}")
+            ptext = ((f"(알티한 글 {p['rt'].get('handle', '')}: {p['rt'].get('text', '')})" + (f" 네 한마디: {p['text']}" if p.get('text') else '')) if p.get('rt') else p['text'])
+            blocks.append(f"[target={c['id']}] {lab[p['by']]} 글 \"{clip(ptext, 200)}\"에 {u}이(가) 댓글을 달았어: \"{c['text']}\"\n  지금까지 댓글:\n{thread}")
     t = now(); day = t.strftime('%Y-%m-%d')
     prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}.\n\n") +
               f"# 기억\n{memory(store)}\n\n# 최근 {u}와의 대화\n{history(store, cfg)}\n\n" + fix_josa(feed_rules(cfg)) +

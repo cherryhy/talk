@@ -865,8 +865,13 @@
       var cms = p.comments || [], open = tlOpen === p.id || cms.length <= 6;
       var shown = open ? cms : cms.slice(0, 3);
       var likes = (p.likes || 0) + (p.liked_me ? 1 : 0) + (p.liked_ai ? 1 : 0);
-      h += '<article class="tl-post" data-pid="' + esc(p.id) + '">' + tlAv(p.by) + '<div class="tl-main"><div class="tl-nm">' + tlName(p.by) + '<span> · ' + esc(tlAgo(p.at)) + '</span></div>' +
-        '<div class="tl-tx">' + esc(p.text) + '</div>' +
+      var plainRt = p.rt && !p.text;
+      if (plainRt) likes += p.rt.likes || 0;
+      h += '<article class="tl-post' + (p.rt ? ' has-rt' : '') + '" data-pid="' + esc(p.id) + '">' +
+        (plainRt ? '<div class="tl-rtby">🔁 ' + esc(acc(p.by).name) + '님이 재게시함</div>' + tlAv('fan', p.rt) + '<div class="tl-main"><div class="tl-nm">' + tlName('fan', p.rt) + '<span> · ' + esc(tlAgo(p.at)) + '</span></div><div class="tl-tx">' + esc(p.rt.text) + '</div>'
+          : tlAv(p.by) + '<div class="tl-main"><div class="tl-nm">' + tlName(p.by) + '<span> · ' + esc(tlAgo(p.at)) + '</span></div>' +
+            '<div class="tl-tx">' + esc(p.text) + '</div>' +
+            (p.rt ? '<div class="tl-quote"><div class="tl-nm">' + tlAv('fan', p.rt) + tlName('fan', p.rt) + '</div><div class="tl-tx">' + esc(p.rt.text) + '</div></div>' : '')) +
         '<div class="tl-act"><button data-cm="1">💬 ' + (cms.length || '') + '</button><button data-like="1" class="' + (p.liked_me ? 'on' : '') + '">' + (p.liked_me ? '♥' : '♡') + ' ' + (likes ? shortNum(likes) : '') + '</button>' +
         (p.liked_ai && p.by === 'mine' ? '<span class="tl-liked">' + esc(aiName()) + iga(aiName()) + ' 좋아해요</span>' : '') + '</div>';
       if (shown.length) h += '<div class="tl-cms">' + shown.map(function (c) {
