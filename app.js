@@ -848,7 +848,8 @@
   }
   function tlName(by, c) {
     if (by === 'fan') return '<b>' + esc(c.name || '익명') + '</b><span>' + esc(c.handle || '') + '</span>';
-    var a = acc(by); return '<b>' + esc(a.name) + '</b><span>' + esc(a.handle) + '</span>' + (by === 'mine' ? '<em class="tl-me">나</em>' : '');
+    var a = acc(by), lock = by === 'secret' ? '<svg class="tl-lock" viewBox="0 0 24 24" aria-label="비공개 계정"><path d="M7 10V7.5a5 5 0 0 1 10 0V10h1.2c.7 0 1.3.6 1.3 1.3v8.4c0 .7-.6 1.3-1.3 1.3H5.8c-.7 0-1.3-.6-1.3-1.3v-8.4c0-.7.6-1.3 1.3-1.3H7zm2.2 0h5.6V7.5a2.8 2.8 0 0 0-5.6 0V10z"/></svg>' : '';
+    return '<b>' + esc(a.name) + lock + '</b><span>' + esc(a.handle) + '</span>' + (by === 'mine' ? '<em class="tl-me">나</em>' : '');
   }
   function feedList() { return (store.feed || []).filter(function (p) { return p.by === tlView; }).slice().reverse(); }
   function waitingOn(p) { return (p.by === 'mine' && !p.seen) || (p.comments || []).some(function (c) { return c.by === 'mine' && !c.replied; }); }
