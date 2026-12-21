@@ -930,7 +930,7 @@ except (OSError, ValueError):
     TL = None
 FEED_KEEP = 150
 FEED_AUTO_HOURS = 5             # 마지막 글 뒤로 이만큼 지나면 예약 실행 때 가끔 알아서 올림
-FEED_AUTO_P = 0.35
+FEED_AUTO_P = 0.12             # 15분마다 도니까 확률은 낮게
 
 
 def tl_acc(cfg, k):
