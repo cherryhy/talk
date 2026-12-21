@@ -11,7 +11,7 @@ self.addEventListener('push', function (e) {
     badge: 'icon-192.png',
     tag: d.tag || 'msg',
     renotify: true,
-    data: { url: self.registration.scope }
+    data: { url: self.registration.scope + (d.url || '') }
   }));
 });
 
@@ -19,7 +19,8 @@ self.addEventListener('notificationclick', function (e) {
   e.notification.close();
   var url = (e.notification.data && e.notification.data.url) || self.registration.scope;
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
-    for (var i = 0; i < list.length; i++) { if (list[i].url.indexOf(self.registration.scope) === 0 && 'focus' in list[i]) return list[i].focus(); }
+    var sns = url.indexOf('sns.html') > 0;
+    for (var i = 0; i < list.length; i++) { if (list[i].url.indexOf(self.registration.scope) === 0 && (list[i].url.indexOf('sns.html') > 0) === sns && 'focus' in list[i]) return list[i].focus(); }
     return self.clients.openWindow(url);
   }));
 });

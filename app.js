@@ -15,6 +15,8 @@
     sticker_on: true, anniv_start: '', bday_user: '', bday_ai: '', memo_on: true, gacha_ai_on: true, mood_on: true, status_on: true, photo_diary_on: true, call_on: true, feed_on: true, feed_push: true
   };
   var PUSHF = 'data/push.json';
+  var SNS = !!window.SNS_APP;                      // sns.html: 타임라인만 있는 따로 된 앱
+  if (SNS) document.documentElement.classList.add('sns');
   var PROMPT_DEF = {
     chat: '짧은 말풍선 1~3개. 메신저처럼 자연스럽게.',
     letter: '손편지. 500~900자. 오늘 나눈 이야기를 떠올리며.',
@@ -826,9 +828,12 @@
       '<div class="tl-seg"><button data-tl="official">🌐 공계</button><button data-tl="secret">🔒 비계</button><button data-tl="mine">💗 내 계정</button></div>' +
       '<div class="scroll" id="tlBody"></div>';
     var g = $('#tabGacha'); g.parentNode.insertBefore(sec, g);
-    var b = document.createElement('button'); b.dataset.tab = 'tabFeed'; b.innerHTML = '<span>📱</span>타임라인';
-    var gb = $('.tabs button[data-tab="tabGacha"]'); gb.parentNode.insertBefore(b, gb);
-    b.addEventListener('click', function () { goTab('tabFeed'); });
+    if (SNS) {                                    // SNS 앱: 타임라인이 첫 화면, 🔔 로 알림 켜고 끄기
+      var bell = document.createElement('button'); bell.className = 'ico'; bell.id = 'tlBell'; bell.setAttribute('aria-label', '알림'); bell.textContent = '🔔';
+      $('.bar', sec).insertBefore(bell, $('#tlNew', sec));
+      bell.onclick = snsBell;
+      setTimeout(function () { goTab('tabFeed'); }, 0);
+    }
     $$('.tl-seg button', sec).forEach(function (x) { x.onclick = function () { tlView = x.dataset.tl; tlOpen = null; renderFeed(); $('#tlBody').scrollTop = 0; }; });
     $('#tlNew').onclick = async function () {
       if (busyWith('feedpost') || busyWith('feed') || D_FEED_BUSY) return toast('이미 불러오는 중이에요');
@@ -1887,7 +1892,9 @@
       '<label class="toggle"><span>화면 위에 캐릭터 기분 보이기</span><input type="checkbox" class="sw" data-p="mood_on"' + (draft.mood_on ? ' checked' : '') + '></label>' +
       '<label class="toggle"><span>캐릭터가 가끔 상태 메시지 바꾸기</span><input type="checkbox" class="sw" data-p="status_on"' + (draft.status_on ? ' checked' : '') + '></label>' +
       (TL ? '<label class="toggle"><span>타임라인에 가끔 알아서 새 글 올리기</span><input type="checkbox" class="sw" data-p="feed_on"' + (draft.feed_on ? ' checked' : '') + '></label>' +
-        '<label class="toggle"><span>타임라인 알림 (새 글 · 답글)</span><input type="checkbox" class="sw" data-p="feed_push"' + (draft.feed_push ? ' checked' : '') + '></label>' : '') +
+        '<label class="toggle"><span>타임라인 알림 (새 글 · 답글)</span><input type="checkbox" class="sw" data-p="feed_push"' + (draft.feed_push ? ' checked' : '') + '></label>' +
+        '<div class="note"><b>📱 타임라인은 SNS 앱에서 봐요</b><ol><li>아래 <b>연결 코드 복사</b></li><li><b>SNS 앱 열기</b> → Safari 공유 버튼 → <b>홈 화면에 추가</b></li><li>새로 생긴 아이콘으로 열고 코드 붙여넣기</li></ol>코드는 토큰이랑 열쇠가 들어 있어서 <span class="warn">아무 데도 보내지 마세요.</span></div>' +
+        '<div class="two"><button class="btn sub" id="snsCode">연결 코드 복사</button><a class="btn sub" href="sns.html" target="_blank" rel="noopener">SNS 앱 열기</a></div>' : '') +
       '<label class="toggle"><span>선톡 대신 가끔 부재중 전화 · 음성 메시지 (📞 통화도)</span><input type="checkbox" class="sw" data-p="call_on"' + (draft.call_on ? ' checked' : '') + '></label>' +
       '<label class="toggle"><span>선톡 때 가끔 사진 일기 보내기</span><input type="checkbox" class="sw" data-p="photo_diary_on"' + (draft.photo_diary_on ? ' checked' : '') + '></label>' +
       '<label class="toggle"><span>캐릭터도 가끔 가챠 뽑기 (자랑하거나 선물)</span><input type="checkbox" class="sw" data-p="gacha_ai_on"' + (draft.gacha_ai_on ? ' checked' : '') + '></label>' +
@@ -1982,6 +1989,7 @@
       if (!settingsDirty()) renderSettings();
     };
     $('#arcOpen').onclick = openArchive;
+    if ($('#snsCode')) $('#snsCode').onclick = function () { copyText(linkCode()); };
     $('#pushOn').onclick = function () { pushOn().catch(function (e) { handleErr(e); paintPush(); }); };
     $('#pushOff').onclick = function () { pushOff().catch(function (e) { handleErr(e); paintPush(); }); };
     $('#pushTest').onclick = pushTest;
@@ -2041,7 +2049,7 @@
     if (!pushSupported()) return toast('이 브라우저는 알림을 지원하지 않아요');
     var perm = await Notification.requestPermission();
     if (perm !== 'granted') { toast('알림을 허용해야 받을 수 있어요'); return paintPush(); }
-    $('#pushOn').disabled = true; $('#pushOn').textContent = '켜는 중…';
+    var pb = $('#pushOn'); if (pb) { pb.disabled = true; pb.textContent = '켜는 중…'; }
     try {
       var reg = await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready;
       var v = cfg.push_vapid;
@@ -2062,11 +2070,11 @@
       var j = sub.toJSON();
       await track(Core.modifyJSON(PUSHF, { subs: [] }, function (d) {
         d.subs = (d.subs || []).filter(function (x) { return x.endpoint !== j.endpoint; });
-        d.subs.push({ endpoint: j.endpoint, keys: j.keys, device: deviceName(), at: stamp() });
+        d.subs.push({ endpoint: j.endpoint, keys: j.keys, device: deviceName(), app: SNS ? 'sns' : 'chat', at: stamp() });
         d.subs = d.subs.slice(-10);
       }, '알림 기기'));
       toast('이 기기에서 알림을 받아요 🔔');
-    } finally { $('#pushOn').disabled = false; $('#pushOn').textContent = '이 기기에서 알림 받기'; paintPush(); }
+    } finally { if (pb) { pb.disabled = false; pb.textContent = '이 기기에서 알림 받기'; } paintPush(); }
   }
   async function pushOff() {
     var reg = await navigator.serviceWorker.getRegistration();
@@ -2128,17 +2136,43 @@
   }
   $('#shClose').addEventListener('click', function () { $('#shBody').style.background = ''; });
 
+  // ---------------------------------------------------------------- SNS 앱 연결 코드 (토큰 + 열쇠)
+  function linkCode() { return 'SNS1.' + btoa(JSON.stringify({ t: Core.token(), k: Core.keyText() })); }
+  function readCode(v) {
+    var m = /SNS1\.([A-Za-z0-9+/=]+)/.exec(String(v || '').replace(/\s+/g, ''));
+    try { var o = m && JSON.parse(atob(m[1])); return o && o.t && o.k ? o : null; } catch (e) { return null; }
+  }
+  async function snsBell() {
+    var st = 'off'; try { st = await pushStatus(); } catch (e) {}
+    if (st === 'on') {
+      if (await ask({ title: '알림 끄기', text: '이 앱에서 타임라인 알림을 그만 받을까요?', ok: '끄기' })) pushOff().catch(handleErr);
+      return;
+    }
+    if (st === 'ios-tab') return toast('홈 화면에 추가한 SNS 앱에서 눌러 주세요', 3500);
+    if (st === 'denied') return toast('폰 설정에서 이 앱 알림을 허용해 주세요', 3500);
+    pushOn().catch(handleErr);
+  }
+
   // ---------------------------------------------------------------- 설치 마법사
   function steps(n) { return '<div class="steps">' + [1, 2, 3].map(function (i) { return '<i class="' + (i <= n ? 'on' : '') + '"></i>'; }).join('') + '</div>'; }
   function showSetup(h) { $('#setupIn').innerHTML = h; $('#setup').classList.remove('hide'); $('#setup').scrollTop = 0; }
   function hideSetup() { $('#setup').classList.add('hide'); }
   function startSetup() { if (!Core.token()) setupToken(); else setupKey(); }
   function setupToken(msg) {
-    showSetup(steps(1) + '<h1>GitHub 토큰</h1><p>이 사이트가 저장소(' + esc(Core.repo()) + ')에 대화를 읽고 쓸 수 있게 토큰을 넣어 주세요. 토큰은 이 기기에만 저장돼요.</p>' +
+    showSetup(steps(1) + (SNS ? '<h1>SNS 앱 연결</h1><p>메신저 앱 <b>설정 → 연결 코드 복사</b>로 받은 코드를 붙여 넣어 주세요.</p>' +
+      '<div class="field"><input type="password" id="suCode" placeholder="SNS1.…" autocapitalize="off" autocomplete="off"></div><button class="btn" id="suCodeGo">연결</button><p class="desc" style="margin-top:22px">코드가 없으면 아래에서 직접 넣어도 돼요.</p>' : '') + '<h1>GitHub 토큰</h1><p>이 사이트가 저장소(' + esc(Core.repo()) + ')에 대화를 읽고 쓸 수 있게 토큰을 넣어 주세요. 토큰은 이 기기에만 저장돼요.</p>' +
       '<div class="field"><input type="password" id="suTk" placeholder="github_pat_..." autocapitalize="off" autocomplete="off"></div>' +
       '<div class="note"><b>만드는 법</b>: GitHub 프사 → Settings → Developer settings → Personal access tokens → <b>Fine-grained tokens</b> → Generate new token<ul>' +
       '<li>Repository access: <b>Only select repositories</b> → 이 저장소</li><li>Repository permissions: <b>Contents</b>와 <b>Actions</b>를 <b>Read and write</b></li><li>Generate → 복사 (다시 안 보여 줘요)</li></ul></div>' +
       (msg ? '<div class="note warn">' + esc(msg) + '</div>' : '') + '<button class="btn" id="suGo">확인</button>');
+    if ($('#suCodeGo')) $('#suCodeGo').onclick = async function () {
+      var c = readCode($('#suCode').value);
+      if (!c) return toast('코드가 맞지 않아요. 다시 복사해 주세요', 3000);
+      $('#suCodeGo').disabled = true; $('#suCodeGo').textContent = '연결 중…';
+      Core.token(c.t); Core.keyText(c.k);
+      try { await Core.readJSON(CONFIG, {}); hideSetup(); boot(); toast('연결됐어요 💗'); }
+      catch (e) { Core.token(''); Core.keyText(''); setupToken(e.code === 'badkey' ? '코드 속 열쇠가 맞지 않아요.' : errText(e)); }
+    };
     $('#suGo').onclick = async function () {
       var v = $('#suTk').value.trim(); if (!v) return;
       $('#suGo').disabled = true; $('#suGo').textContent = '확인 중…';

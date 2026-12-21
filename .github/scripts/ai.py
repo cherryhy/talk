@@ -1155,7 +1155,11 @@ def send_push(patch_file):
     from pywebpush import WebPushException, webpush
     owner = (os.environ.get('GITHUB_REPOSITORY') or 'x/x').split('/')[0]
     vapid = Vapid02.from_pem(v['private_pem'].encode())
-    data = json.dumps({'title': p.get('title') or '새 메시지', 'body': p.get('body') or '', 'tag': p.get('tag') or 'msg'}, ensure_ascii=False)
+    sns = [x for x in subs if x.get('app') == 'sns']         # SNS 앱을 따로 쓰면: 타임라인 알림은 SNS 앱으로, 나머지는 메신저로
+    if sns:
+        subs = sns if p.get('tag') == 'feed' else [x for x in subs if x.get('app') != 'sns']
+    data = json.dumps({'title': p.get('title') or '새 메시지', 'body': p.get('body') or '', 'tag': p.get('tag') or 'msg',
+                       'url': 'sns.html' if p.get('tag') == 'feed' and sns else ''}, ensure_ascii=False)
     ok = 0
     for sub in subs:
         try:
