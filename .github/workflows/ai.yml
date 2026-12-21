@@ -14,7 +14,7 @@ on:
         required: true
         default: chat
         type: choice
-        options: [chat, letter, reply, memory, nudge]
+        options: [chat, letter, reply, memory, nudge, feed, feedpost]
       date:
         description: '편지 날짜 YYYY-MM-DD (비우면 오늘)'
         required: false

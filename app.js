@@ -12,7 +12,7 @@
     ai_name: 'AI', user_name: '나', timezone: 'Asia/Seoul', temperature: 0.95, max_bubbles: 4, one_sentence: false,
     max_chat_replies_per_day: 60, max_letter_replies: 5, memory_every: 40, memory_chars: 600, history: 30, history_days: 3,
     nudge_on: true, nudge_hours: 4, nudge_per_day: 2, push_replies: false, react_on: true,
-    sticker_on: true, anniv_start: '', bday_user: '', bday_ai: '', memo_on: true, gacha_ai_on: true, mood_on: true, status_on: true, photo_diary_on: true, call_on: true
+    sticker_on: true, anniv_start: '', bday_user: '', bday_ai: '', memo_on: true, gacha_ai_on: true, mood_on: true, status_on: true, photo_diary_on: true, call_on: true, feed_on: true, feed_push: true
   };
   var PUSHF = 'data/push.json';
   var PROMPT_DEF = {
@@ -132,6 +132,7 @@
     if (id === 'tabSettings' && !settingsDirty()) renderSettings();
     if (id === 'tabChat') scrollBottom();
     if (id === 'tabGacha') renderGacha();
+    if (id === 'tabFeed') renderFeed();
   }
   $$('.tabs button').forEach(function (b) { b.addEventListener('click', function () { goTab(b.dataset.tab); }); });
 
@@ -205,6 +206,7 @@
     applySkin(); paintStk();
     if ($('#hSub')) updateBusy();
     if (call && call.cid) paintCall();
+    if ($('#tabFeed') && $('#tabFeed').classList.contains('on')) renderFeed();
     if ($('#tabGacha') && $('#tabGacha').classList.contains('on')) renderGacha();
   }
   async function reload(quiet) {
@@ -280,6 +282,7 @@
     else if (busyWith('letter')) s = '편지 쓰는 중…';
     else if (busyWith('reply')) s = '답글 쓰는 중…';
     else if (busyWith('memory')) s = '기억 정리 중…';
+    else if (busyWith('feed') || busyWith('feedpost')) s = '타임라인 보는 중…';
     $('#hSub').textContent = s || headSub();
     var st = (store.status || {}).text || '';
     var hs = $('#hStat');
@@ -802,6 +805,112 @@
     b.onclick = function () { if (cfg.call_on === false) return toast('설정에서 전화를 켜 주세요'); startCall(); };
   })();
 
+
+  // ---------------------------------------------------------------- 타임라인 (공계 · 비계 · 내 계정)
+  //   timeline.json 이 있는 앱에서만 탭이 생김. 글은 data/chat.json 의 feed 칸 (암호화).
+  var TL = null, tlView = 'official', tlOpen = null, tlTimer = null;
+  var FAN_E = ['🐰', '🌙', '🐱', '🍰', '🦊', '🌸', '🐻', '⭐', '🍓', '🐶', '🫧', '🎀'];
+  fetch('timeline.json', { cache: 'no-cache' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+    if (!j) return;
+    TL = j; setupFeedTab();
+  }).catch(function () {});
+  function setupFeedTab() {
+    if ($('#tabFeed')) return;
+    var sec = document.createElement('section'); sec.className = 'tab'; sec.id = 'tabFeed';
+    sec.innerHTML = '<header class="bar"><b class="bar-title">타임라인</b><button class="ico" id="tlNew" aria-label="새 글 불러오기">✨</button><button class="ico" id="tlWrite" aria-label="글쓰기">✏️</button></header>' +
+      '<div class="tl-seg"><button data-tl="official">🌐 공계</button><button data-tl="secret">🔒 비계</button><button data-tl="mine">💗 내 계정</button></div>' +
+      '<div class="scroll" id="tlBody"></div>';
+    var g = $('#tabGacha'); g.parentNode.insertBefore(sec, g);
+    var b = document.createElement('button'); b.dataset.tab = 'tabFeed'; b.innerHTML = '<span>📱</span>타임라인';
+    var gb = $('.tabs button[data-tab="tabGacha"]'); gb.parentNode.insertBefore(b, gb);
+    b.addEventListener('click', function () { goTab('tabFeed'); });
+    $$('.tl-seg button', sec).forEach(function (x) { x.onclick = function () { tlView = x.dataset.tl; tlOpen = null; renderFeed(); $('#tlBody').scrollTop = 0; }; });
+    $('#tlNew').onclick = function () { if (busyWith('feedpost') || busyWith('feed')) return toast('이미 불러오는 중이에요'); toast(aiName() + iga(aiName()) + ' 글 쓰는 중… (30초~1분)', 2500); requestAI('feedpost').then(afterFeed); renderFeed(); };
+    $('#tlWrite').onclick = writePost;
+    $('#tlBody').addEventListener('click', feedClick);
+  }
+  function afterFeed(r) { if (r !== 'success') toast('타임라인을 불러오지 못했어요. 잠시 뒤 다시 해 주세요', 3000); renderFeed(); }
+  function acc(k) {
+    var a = (TL && TL[k]) || {};
+    if (k === 'mine') return { name: a.name || cfg.user_name || '나', handle: a.handle || '@me' };
+    return { name: a.name || aiName(), handle: a.handle || '' };
+  }
+  function tlAgo(at) {
+    var s = Math.max(0, (Date.now() - Date.parse(at)) / 1000);
+    if (s < 60) return '방금'; if (s < 3600) return Math.floor(s / 60) + '분'; if (s < 86400) return Math.floor(s / 3600) + '시간';
+    var d = new Date(Date.parse(at)); return (d.getMonth() + 1) + '월 ' + d.getDate() + '일';
+  }
+  function shortNum(n) { n = +n || 0; return n >= 1e4 ? (n / 1e4).toFixed(n >= 1e5 ? 0 : 1).replace(/\.0$/, '') + '만' : n >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, '') + '천' : String(n); }
+  function tlAv(by, c) {
+    if (by === 'official' || by === 'secret') return '<i class="tl-av av ' + by + '" data-ai="1"></i>';
+    if (by === 'mine') return '<i class="tl-av me">' + esc((acc('mine').name || '나').slice(0, 1)) + '</i>';
+    var R = seeded((c && c.handle) || 'f'); return '<i class="tl-av fan">' + FAN_E[Math.floor(R() * FAN_E.length)] + '</i>';
+  }
+  function tlName(by, c) {
+    if (by === 'fan') return '<b>' + esc(c.name || '익명') + '</b><span>' + esc(c.handle || '') + '</span>';
+    var a = acc(by); return '<b>' + esc(a.name) + '</b><span>' + esc(a.handle) + '</span>' + (by === 'mine' ? '<em class="tl-me">나</em>' : '');
+  }
+  function feedList() { return (store.feed || []).filter(function (p) { return p.by === tlView; }).slice().reverse(); }
+  function waitingOn(p) { return (p.by === 'mine' && !p.seen) || (p.comments || []).some(function (c) { return c.by === 'mine' && !c.replied; }); }
+  function renderFeed() {
+    if (!$('#tabFeed')) return;
+    $$('.tl-seg button').forEach(function (x) { x.classList.toggle('on', x.dataset.tl === tlView); });
+    $('#tabFeed').classList.toggle('dark', tlView === 'secret');
+    var list = feedList(), loading = busyWith('feedpost') || (busyWith('feed') && !(store.feed || []).some(waitingOn));
+    var h = loading ? '<p class="tl-load">✨ ' + esc(aiName()) + iga(aiName()) + ' 새 글을 쓰는 중…</p>' : '';
+    if (!list.length) h += '<p class="empty" style="margin-top:28%">' + (tlView === 'mine' ? '아직 내 글이 없어요<br>✏️를 눌러 글을 써 보세요' : '아직 글이 없어요<br>✨를 누르면 새 글을 불러와요') + '</p>';
+    list.forEach(function (p) {
+      var cms = p.comments || [], open = tlOpen === p.id || cms.length <= 6;
+      var shown = open ? cms : cms.slice(0, 3);
+      var likes = (p.likes || 0) + (p.liked_me ? 1 : 0) + (p.liked_ai ? 1 : 0);
+      h += '<article class="tl-post" data-pid="' + esc(p.id) + '">' + tlAv(p.by) + '<div class="tl-main"><div class="tl-nm">' + tlName(p.by) + '<span> · ' + esc(tlAgo(p.at)) + '</span></div>' +
+        '<div class="tl-tx">' + esc(p.text) + '</div>' +
+        '<div class="tl-act"><button data-cm="1">💬 ' + (cms.length || '') + '</button><button data-like="1" class="' + (p.liked_me ? 'on' : '') + '">' + (p.liked_me ? '♥' : '♡') + ' ' + (likes ? shortNum(likes) : '') + '</button>' +
+        (p.liked_ai && p.by === 'mine' ? '<span class="tl-liked">' + esc(aiName()) + iga(aiName()) + ' 좋아해요</span>' : '') + '</div>';
+      if (shown.length) h += '<div class="tl-cms">' + shown.map(function (c) {
+        return '<div class="tl-c' + (c.reply_to ? ' ind' : '') + (c.by === 'mine' ? ' mine' : '') + '">' + tlAv(c.by, c) + '<div><div class="tl-nm">' + tlName(c.by, c) + '</div><div class="tl-tx">' + esc(c.text) + '</div></div></div>';
+      }).join('') + (!open ? '<button class="tl-more" data-more="1">댓글 ' + (cms.length - 3) + '개 더 보기</button>' : '') + '</div>';
+      if (waitingOn(p)) h += '<p class="tl-wait">' + esc(aiName()) + iga(aiName()) + ' 보는 중…</p>';
+      h += '</div></article>';
+    });
+    $('#tlBody').innerHTML = h;
+    $$('#tlBody [data-ai]').forEach(paintAvatar);
+  }
+  function feedClick(e) {
+    var art = e.target.closest('.tl-post'); if (!art) return;
+    var p = (store.feed || []).filter(function (x) { return x.id === art.dataset.pid; })[0]; if (!p) return;
+    if (e.target.closest('[data-more]')) { tlOpen = p.id; return renderFeed(); }
+    if (e.target.closest('[data-like]')) {
+      var v = !p.liked_me; p.liked_me = v; renderFeed();
+      return saveChat(function (d) { (d.feed || []).forEach(function (x) { if (x.id === p.id) x.liked_me = v; }); }, '좋아요').catch(handleErr);
+    }
+    if (e.target.closest('[data-cm]')) return commentOn(p);
+  }
+  async function commentOn(p) {
+    var t = await ask({ title: '댓글 달기', text: (p.by === 'official' ? '🌐 공계 글이에요. 팬들도 다 봐요!' : p.by === 'secret' ? '🔒 비계 글이에요.' : '💗 내 글이에요.'), input: '', ok: '달기' });
+    t = (t || '').trim(); if (!t) return;
+    var c = { id: uid('f'), by: 'mine', text: t, at: stamp() };
+    p.comments = (p.comments || []).concat([c]); tlOpen = p.id; renderFeed();
+    try {
+      await saveChat(function (d) { (d.feed || []).forEach(function (x) { if (x.id === p.id && !(x.comments || []).some(function (y) { return y.id === c.id; })) x.comments = (x.comments || []).concat([c]); }); }, '댓글');
+      feedReplySoon();
+    } catch (e) { handleErr(e); }
+  }
+  async function writePost() {
+    var t = await ask({ title: '💗 내 계정에 글쓰기', text: aiName() + iga(aiName()) + ' 보고 좋아요나 댓글을 달아 줄 거예요.', input: '', ok: '올리기' });
+    t = (t || '').trim(); if (!t) return;
+    var p = { id: uid('p'), by: 'mine', text: t, at: stamp(), comments: [] };
+    store.feed = (store.feed || []).concat([p]); tlView = 'mine'; renderFeed();
+    try {
+      await saveChat(function (d) { d.feed = d.feed || []; if (!d.feed.some(function (x) { return x.id === p.id; })) d.feed.push(p); }, '글쓰기');
+      feedReplySoon();
+    } catch (e) { handleErr(e); }
+  }
+  function feedReplySoon() {                   // 여러 개 달면 모아서 한 번에
+    clearTimeout(tlTimer);
+    tlTimer = setTimeout(function () { if (!busyWith('feed')) requestAI('feed').then(afterFeed); renderFeed(); }, 4000);
+  }
+
   // ---------------------------------------------------------------- 가챠 (포인트 · 뽑기 · 도감)
   //   전부 data/chat.json 의 gacha 칸에 (암호화돼서) 저장. AI 는 카드를 보여 줄 때만 부름.
   var GACHA = { items: [], miss: [], byId: {} };
@@ -1167,7 +1276,7 @@
   function setPath(o, p, v) { var ks = p.split('.'), last = ks.pop(); ks.forEach(function (k) { if (typeof o[k] !== 'object' || o[k] === null) o[k] = {}; o = o[k]; }); o[last] = v; }
   var FIELDS = ['ai_name', 'user_name', 'timezone', 'ai_photo', 'prompt.character', 'prompt.user', 'prompt.examples', 'prompt.rules', 'prompt.chat', 'prompt.letter', 'prompt.reply', 'prompt.photo',
     'models.main', 'models.light', 'think.chat', 'think.letter', 'temperature', 'max_bubbles', 'one_sentence', 'max_chat_replies_per_day', 'max_letter_replies',
-    'memory_every', 'memory_chars', 'history', 'history_days', 'nudge_on', 'nudge_hours', 'nudge_per_day', 'push_replies', 'react_on', 'sticker_on', 'anniv_start', 'bday_user', 'bday_ai', 'memo_on', 'gacha_ai_on', 'mood_on', 'status_on', 'photo_diary_on', 'call_on'];
+    'memory_every', 'memory_chars', 'history', 'history_days', 'nudge_on', 'nudge_hours', 'nudge_per_day', 'push_replies', 'react_on', 'sticker_on', 'anniv_start', 'bday_user', 'bday_ai', 'memo_on', 'gacha_ai_on', 'mood_on', 'status_on', 'photo_diary_on', 'call_on', 'feed_on', 'feed_push'];
   function changed() { return FIELDS.filter(function (p) { return JSON.stringify(getPath(draft, p)) !== JSON.stringify(getPath(orig, p)); }); }
   function settingsDirty() { return !!(orig && draft && changed().length); }
   function markDirty() { $('#saveBar').classList.toggle('hide', !settingsDirty()); }
@@ -1219,6 +1328,8 @@
       '<label class="toggle"><span>캐릭터가 가끔 비밀 메모 남기기</span><input type="checkbox" class="sw" data-p="memo_on"' + (draft.memo_on ? ' checked' : '') + '></label>' +
       '<label class="toggle"><span>화면 위에 캐릭터 기분 보이기</span><input type="checkbox" class="sw" data-p="mood_on"' + (draft.mood_on ? ' checked' : '') + '></label>' +
       '<label class="toggle"><span>캐릭터가 가끔 상태 메시지 바꾸기</span><input type="checkbox" class="sw" data-p="status_on"' + (draft.status_on ? ' checked' : '') + '></label>' +
+      (TL ? '<label class="toggle"><span>타임라인에 가끔 알아서 새 글 올리기</span><input type="checkbox" class="sw" data-p="feed_on"' + (draft.feed_on ? ' checked' : '') + '></label>' +
+        '<label class="toggle"><span>새 글 올라오면 알림</span><input type="checkbox" class="sw" data-p="feed_push"' + (draft.feed_push ? ' checked' : '') + '></label>' : '') +
       '<label class="toggle"><span>선톡 대신 가끔 부재중 전화 · 음성 메시지 (📞 통화도)</span><input type="checkbox" class="sw" data-p="call_on"' + (draft.call_on ? ' checked' : '') + '></label>' +
       '<label class="toggle"><span>선톡 때 가끔 사진 일기 보내기</span><input type="checkbox" class="sw" data-p="photo_diary_on"' + (draft.photo_diary_on ? ' checked' : '') + '></label>' +
       '<label class="toggle"><span>캐릭터도 가끔 가챠 뽑기 (자랑하거나 선물)</span><input type="checkbox" class="sw" data-p="gacha_ai_on"' + (draft.gacha_ai_on ? ' checked' : '') + '></label>' +

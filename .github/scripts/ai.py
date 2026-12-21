@@ -178,7 +178,9 @@ DEFAULTS = {
     'mood_on': True,           # 답장마다 캐릭터 기분 (화면 위에 표시)
     'status_on': True,         # 가끔 프로필 상태 메시지 바꾸기
     'photo_diary_on': True,
-    'call_on': True,           # 선톡 대신 가끔 부재중 전화 + 음성 메시지    # 선톡 때 가끔 '지금 여기' 사진 일기       # AI도 가끔(답장 5번에 1번쯤) 가챠를 뽑아 자랑하거나 선물
+    'call_on': True,
+    'feed_on': True,           # 타임라인 (timeline.json 있는 앱만)
+    'feed_push': True,         # 알아서 올린 새 글 알림           # 선톡 대신 가끔 부재중 전화 + 음성 메시지    # 선톡 때 가끔 '지금 여기' 사진 일기       # AI도 가끔(답장 5번에 1번쯤) 가챠를 뽑아 자랑하거나 선물
     'anniv_start': '',         # 사귄 날 YYYY-MM-DD (그날이 1일)
     'bday_user': '',           # 내 생일 MM-DD
     'bday_ai': '',             # AI 생일 MM-DD
@@ -263,7 +265,7 @@ def api_keys():
     return out
 
 
-def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_level='high', images=None, timeout=180, _again=False):
+def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_level='high', images=None, timeout=180, _again=False, as_json=False):
     """위 모델부터 써 봄. 한도(429)면 다음 키, 모델 이름이 틀렸거나(404) 막히면 다음 모델"""
     if os.environ.get('AI_MOCK'):       # 테스트용: 실제 호출 없이
         return os.environ['AI_MOCK'], 'mock'
@@ -271,7 +273,7 @@ def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_
     body = {
         'systemInstruction': {'parts': [{'text': system}]},
         'contents': [{'role': 'user', 'parts': [{'text': prompt}] + [{'inlineData': {'mimeType': m, 'data': d}} for m, d in images or []]}],
-        'generationConfig': {'temperature': temperature, 'maxOutputTokens': max_tokens},
+        'generationConfig': dict({'temperature': temperature, 'maxOutputTokens': max_tokens}, **({'responseMimeType': 'application/json'} if as_json else {})),
         'safetySettings': SAFETY,
     }
     errors = []
@@ -338,7 +340,7 @@ def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_
     if not _again and any(' 503' in e or 'Timeout' in e for e in errors):      # 구글이 붐비는 중 → 30초 쉬고 한 바퀴 더
         print('[붐빔] 모델들이 다 바빠서 30초 뒤에 한 번 더 해 볼게요')
         time.sleep(30)
-        return gemini(model_list, system, prompt, max_tokens, temperature, think_level, images, timeout, _again=True)
+        return gemini(model_list, system, prompt, max_tokens, temperature, think_level, images, timeout, _again=True, as_json=as_json)
     sys.exit('AI 호출 실패\n' + '\n'.join(errors))
 
 
@@ -656,6 +658,8 @@ def make_chat(store, cfg):
                            f". {u}이(가) 이 중에 뭘 달라고 조르거나 갖고 싶어 하면, 네 성격대로 반응하고(투덜대거나 놀려도 되지만 결국 주는 경우가 많아) 줄 거면 대사를 다 쓴 뒤 기분 줄 앞에 `선물: 아이디`를 따로 한 줄로 써. 안 줄 거면 그 줄은 쓰지 마.")
     if imgs:
         prompt += fix_josa(f'\n- {u}이(가) 사진을 보냈어 (첨부). 사진을 직접 보고 그 내용에 맞게 반응해.')
+    if TL and store.get('feed'):
+        prompt += fix_josa(f"\n- 참고로 요즘 네 SNS(공계·비계)와 {u} 계정에 올라온 글이야. {u}이(가) 그 얘기를 하면 알아듣고 자연스럽게 받아쳐:\n") + '\n'.join('  ' + l for l in feed_digest(store, cfg, 5).split('\n'))
     prompt += extra_rules(cfg, store, u, 1 / STATUS_EVERY, photo_force='chat' if random.random() < 1 / PHOTO_CHAT_EVERY else False)
     if len(pending) > 1:
         prompt += fix_josa(f"\n- 네 마지막 답장 뒤로 {u}이(가) 메시지를 {len(pending)}개 보냈어. 전부 다 읽고, 하나씩 따로 대꾸하지 말고 한 흐름으로 자연스럽게 답해.")
@@ -911,6 +915,205 @@ def make_call(store, cfg, pending, cid, t, day):
     return dict(ex, chat=rows[:6], answered_upto=max(r['at'] for r in pending))
 
 
+# ---------------------------------------------------------------- 타임라인 (공계 · 비계 · 하트 계정)
+#   timeline.json 이 있는 저장소에서만 켜짐. 글은 store['feed'] (암호화된 chat.json 안).
+try:
+    with open('timeline.json', encoding='utf-8') as _f:
+        TL = json.load(_f)
+except (OSError, ValueError):
+    TL = None
+FEED_KEEP = 150
+FEED_AUTO_HOURS = 5             # 마지막 글 뒤로 이만큼 지나면 예약 실행 때 가끔 알아서 올림
+FEED_AUTO_P = 0.35
+
+
+def tl_acc(cfg, k):
+    a = dict((TL or {}).get(k) or {})
+    if k == 'mine':
+        a.setdefault('name', C(cfg, 'user_name'))
+    return a
+
+
+def feed_digest(store, cfg, n=8):
+    u = C(cfg, 'user_name')
+    lab = {'official': '공계', 'secret': '비계', 'mine': f'{u} 계정'}
+    out = []
+    for p in (store.get('feed') or [])[-n:]:
+        line = f"[{p['at'][5:16].replace('T', ' ')}] ({lab.get(p['by'], p['by'])}) {clip(p.get('text') or '', 120)}"
+        mine = [c for c in p.get('comments') or [] if c.get('by') in ('mine', 'official', 'secret')]
+        for c in mine[-3:]:
+            who = u if c['by'] == 'mine' else ('네 공계' if c['by'] == 'official' else '네 비계')
+            line += f"\n    ↳ {who}: {clip(c.get('text') or '', 80)}"
+        out.append(line)
+    return '\n'.join(out) or '(아직 글 없음)'
+
+
+def gemini_json(cfg, prompt, kind='light'):
+    text, model = gemini(models(cfg, kind), system_prompt(cfg), prompt, temperature=float(C(cfg, 'temperature')),
+                         think_level='low', max_tokens=4096, timeout=100, as_json=True)
+    m = re.search(r'\{.*\}', text or '', re.S)
+    try:
+        return json.loads(m.group(0) if m else text), model
+    except ValueError:
+        print('[타임라인] 결과를 읽지 못했어요')
+        return None, model
+
+
+def feed_rules(cfg):
+    u = C(cfg, 'user_name')
+    o, s, me = tl_acc(cfg, 'official'), tl_acc(cfg, 'secret'), tl_acc(cfg, 'mine')
+    return (f"# SNS 설정\n"
+            f"- 공계 {o.get('handle', '')} ({o.get('name', '')}): {o.get('about', '공개 계정. 반듯하고 공식적인 말투, 사생활은 숨김.')}\n"
+            f"- 비계 {s.get('handle', '')}: {s.get('about', '진짜 속마음을 쓰는 비밀 계정. 꾸밈없는 혼잣말.')} {u}도 이 계정을 알고 보고 있어.\n"
+            f"- {u}의 계정 {me.get('handle', '')}: {u}이(가) 쓰는 계정. 팬들은 이 사람이 너와 특별한 관계라는 걸 몰라.\n"
+            f"- 팬들: {(TL or {}).get('fans', '팬들은 요즘 네게 진심인 여자가 생긴 것 같다고 눈치챈 정도. 누군지는 몰라.')}\n")
+
+
+def make_feed_post(store, cfg, force_official=False):
+    u = C(cfg, 'user_name')
+    feed = store.get('feed') or []
+    last_off = max([p['at'] for p in feed if p['by'] == 'official'] or [''])
+    with_off = force_official or not last_off or (now() - datetime.fromisoformat(last_off)).total_seconds() > 10 * 3600 or random.random() < 0.4
+    t = now(); day = t.strftime('%Y-%m-%d')
+    prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}{today_note(cfg, day)}.\n\n") +
+              f"# 기억\n{memory(store)}\n\n# 최근 {u}와의 대화\n{history(store, cfg)}\n\n# 지금까지 올라온 SNS 글\n{feed_digest(store, cfg)}\n\n" +
+              fix_josa(feed_rules(cfg)) +
+              "\n# 할 일\n" +
+              ("지금 SNS에 새로 올릴 글을 정해 줘: 공계 1개, 비계 1~2개.\n" if with_off else "지금 비계에만 새로 올릴 글 1~2개를 정해 줘 (공계 글은 만들지 마).\n") +
+              fix_josa(f"- 요즘 {u}와 나눈 대화와 네 일상, 감정이 자연스럽게 묻어나게. 이미 올린 글과 겹치지 않게. 한 글은 200자 안쪽.\n"
+                       f"- 공계 글: {u}와의 관계는 절대 드러내지 마. likes 는 팬이 많은 계정답게 수천~수만.\n"
+                       f"- 공계 글에는 팬·시민·동료가 단 댓글 fans 를 3~5개. 사람마다 말투를 다르게, name 은 그럴듯한 닉네임, handle 은 @로 시작하는 영어 아이디. "
+                       f"그중 1~2개는 너한테 대놓고 추파를 던지는 댓글(외모 칭찬, 밥 먹자, 연락처 등). 다른 팬은 '요즘 달라졌다', '진심인 여자 생긴 듯' 하고 수군거려도 좋아.\n"
+                       f"- 추파 댓글에는 네가 공계로 짧고 딱딱하게 선을 긋는 답글 reply 를 달아 (예: 이제 그런 거 안 합니다.). 답글 안 다는 댓글은 reply 를 빈칸으로.\n"
+                       f"- 비계 글: 꾸밈없는 혼잣말, 짧게. 공계 팬 댓글 때문에 짜증 난 마음, {u} 생각, 오늘 있었던 일. {u}이(가) 볼 걸 알고 쓰는 듯한 느낌이 가끔 나도 좋아 (예: 아 짜증나네. 그녀석도 볼 텐데.). likes 는 0~3, fans 는 빈칸.\n"
+                       "- JSON 으로만 답해: {\"posts\":[{\"account\":\"official 또는 secret\",\"text\":\"...\",\"likes\":숫자,\"fans\":[{\"name\":\"...\",\"handle\":\"@...\",\"text\":\"...\",\"reply\":\"\"}]}]}"))
+    res, model = gemini_json(cfg, prompt)
+    if not res:
+        return None
+    posts, base = [], now()
+    lst = [p for p in (res.get('posts') or []) if p.get('text') and p.get('account') in ('official', 'secret')]
+    if not with_off:
+        lst = [p for p in lst if p['account'] == 'secret']
+    for i, p in enumerate(lst[:3]):
+        at = (base - timedelta(minutes=7 * (len(lst) - 1 - i))).isoformat(timespec='seconds')
+        cm = []
+        if p['account'] == 'official':
+            for k, f in enumerate((p.get('fans') or [])[:6]):
+                if not f.get('text'):
+                    continue
+                fat = (base - timedelta(minutes=7 * (len(lst) - 1 - i)) + timedelta(seconds=40 * (k + 1))).isoformat(timespec='seconds')
+                cid = new_id('f')
+                cm.append({'id': cid, 'by': 'fan', 'name': clip(f.get('name') or '익명', 30), 'handle': '@' + re.sub(r'[^0-9A-Za-z_.]', '', str(f.get('handle') or 'user'))[:24].lstrip('@'),
+                           'text': clip(f['text'], 300), 'at': fat})
+                if (f.get('reply') or '').strip():
+                    cm.append({'id': new_id('f'), 'by': 'official', 'text': clip(f['reply'].strip(), 300), 'at': fat, 'reply_to': cid})
+        posts.append({'id': new_id('p'), 'by': p['account'], 'text': clip(p['text'].strip(), 600), 'at': at,
+                      'likes': max(0, int(p.get('likes') or 0)), 'comments': cm, 'model': model})
+    if not posts:
+        return None
+    print(f"[타임라인] 새 글 {len(posts)}개 (공계 {sum(p['by'] == 'official' for p in posts)})")
+    return {'feed_add': posts}
+
+
+def feed_pending(store):
+    items = []
+    for p in store.get('feed') or []:
+        if p['by'] == 'mine' and not p.get('seen'):
+            items.append(('post', p, None))
+        for c in p.get('comments') or []:
+            if c.get('by') == 'mine' and not c.get('replied'):
+                items.append(('comment', p, c))
+    return items[-6:]
+
+
+def make_feed_reply(store, cfg):
+    u = C(cfg, 'user_name')
+    items = feed_pending(store)
+    if not items:
+        print('[타임라인] 답할 댓글이 없어요')
+        return None
+    lab = {'official': '네 공계', 'secret': '네 비계', 'mine': f'{u}의 계정'}
+    blocks = []
+    for kind, p, c in items:
+        thread = '\n'.join(f"    {('네 공계' if x['by'] == 'official' else '네 비계' if x['by'] == 'secret' else u if x['by'] == 'mine' else x.get('name', '팬'))}: {clip(x.get('text') or '', 100)}"
+                           for x in (p.get('comments') or [])[-8:])
+        if kind == 'post':
+            blocks.append(f"[target={p['id']}] {u}이(가) 자기 계정에 새 글을 올렸어: \"{p['text']}\"\n  댓글:\n{thread or '    (없음)'}")
+        else:
+            blocks.append(f"[target={c['id']}] {lab[p['by']]} 글 \"{clip(p['text'], 150)}\"에 {u}이(가) 댓글을 달았어: \"{c['text']}\"\n  지금까지 댓글:\n{thread}")
+    t = now(); day = t.strftime('%Y-%m-%d')
+    prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}.\n\n") +
+              f"# 기억\n{memory(store)}\n\n# 최근 {u}와의 대화\n{history(store, cfg)}\n\n" + fix_josa(feed_rules(cfg)) +
+              "\n# 지금 답할 것\n" + '\n\n'.join(blocks) + "\n\n# 쓰는 법\n" +
+              fix_josa(f"- target 마다 답글을 하나씩 (짧게, 1~2문장). account 는 그 글의 계정 그대로 (네 공계 글이면 official, 네 비계 글이면 secret). "
+                       f"{u}의 글에는 공계·비계 중 어울리는 걸 네가 골라 (다른 사람 눈을 의식하면 official, 진심이면 secret). like 는 좋아요를 누를지.\n"
+                       f"- 공계에서도 {u}한테만은 말투가 확 부드러워져 (반말, 다정함이 새어 나옴). 팬들 앞이라 티를 덜 내려고 해도 숨겨지지 않는 느낌.\n"
+                       f"- 비계에서는 꾸밈없이 진심으로.\n"
+                       f"- 공계에서 {u}에게 답했다면, 그걸 본 팬 댓글 fans 를 0~2개 (예: ?? 저분한테만 왜 반말이세요). 팬들은 {u}이(가) 그 사람이라는 건 몰라.\n"
+                       "- JSON 으로만 답해: {\"replies\":[{\"target\":\"...\",\"account\":\"official 또는 secret\",\"text\":\"...\",\"like\":true}],\"fans\":[{\"target\":\"...\",\"name\":\"...\",\"handle\":\"@...\",\"text\":\"...\"}]}"))
+    res, model = gemini_json(cfg, prompt)
+    if not res:
+        return None
+    at = stamp()
+    ok = {(c or p)['id'] for _, p, c in items}
+    reps = [r for r in (res.get('replies') or []) if r.get('target') in ok and (r.get('text') or '').strip()]
+    fans = [f for f in (res.get('fans') or []) if f.get('target') in ok and (f.get('text') or '').strip()][:3]
+    print(f"[타임라인] 답글 {len(reps)}개 · 팬 반응 {len(fans)}개")
+    return {'feed_reply': {'replies': [dict(target=r['target'], account=r.get('account') if r.get('account') in ('official', 'secret') else 'official',
+                                            text=clip(r['text'].strip(), 300), like=bool(r.get('like')), id=new_id('f'), at=at) for r in reps],
+                           'fans': [dict(target=f['target'], name=clip(f.get('name') or '익명', 30), handle='@' + re.sub(r'[^0-9A-Za-z_.]', '', str(f.get('handle') or 'user'))[:24].lstrip('@'),
+                                         text=clip(f['text'].strip(), 300), id=new_id('f'), at=at) for f in fans],
+                           'done': sorted({r['target'] for r in reps} or ok)}}      # 답 안 한 건 다음에 다시 (하나도 없으면 전부 넘김)
+
+
+def feed_apply(store, patch):
+    feed = store.setdefault('feed', [])
+    if patch.get('feed_add'):
+        have = {p['id'] for p in feed}
+        feed += [p for p in patch['feed_add'] if p['id'] not in have]
+    fr = patch.get('feed_reply')
+    if fr:
+        done = set(fr.get('done') or [])
+        for p in feed:
+            if p['id'] in done:
+                p['seen'] = True
+            cms = p.setdefault('comments', [])
+            ids = {p['id']} | {c['id'] for c in cms}
+            for c in cms:
+                if c['id'] in done:
+                    c['replied'] = True
+            for r in fr.get('replies') or []:
+                if r['target'] in ids and not any(c.get('id') == r['id'] for c in cms):
+                    cms.append({'id': r['id'], 'by': r['account'], 'text': r['text'], 'at': r['at'], **({'reply_to': r['target']} if r['target'] != p['id'] else {})})
+                    if r.get('like'):
+                        if r['target'] == p['id']:
+                            p['liked_ai'] = True
+                        else:
+                            for c in cms:
+                                if c['id'] == r['target']:
+                                    c['liked_ai'] = True
+            for f in fr.get('fans') or []:
+                if f['target'] in ids and p['by'] == 'official' and not any(c.get('id') == f['id'] for c in cms):
+                    cms.append({'id': f['id'], 'by': 'fan', 'name': f['name'], 'handle': f['handle'], 'text': f['text'], 'at': f['at']})
+    store['feed'] = feed[-FEED_KEEP:]
+
+
+def maybe_auto_feed(store, cfg):
+    if not TL or not C(cfg, 'feed_on'):
+        return None
+    feed = store.get('feed') or []
+    last = max([p['at'] for p in feed if p['by'] != 'mine'] or [''])
+    if last and (now() - datetime.fromisoformat(last)).total_seconds() < FEED_AUTO_HOURS * 3600:
+        return None
+    if random.random() > FEED_AUTO_P:
+        return None
+    patch = make_feed_post(store, cfg)
+    if patch and C(cfg, 'feed_push'):
+        p = patch['feed_add'][-1]
+        patch['push'] = {'title': C(cfg, 'ai_name'), 'body': ('🔒 비계' if p['by'] == 'secret' else '🌐 공계') + '에 새 글: ' + clip(p['text'], 60), 'tag': 'feed'}
+    return patch
+
+
 # ---------------------------------------------------------------- 폰 알림 (웹 푸시)
 def send_push(patch_file):
     try:
@@ -997,6 +1200,8 @@ def apply(store, patch):
             if inv.get(gv):
                 g['pt'] = (30 if g.get('pt') is None else g['pt']) + 3
             inv[gv] = inv.get(gv, 0) + 1
+    if patch.get('feed_add') or patch.get('feed_reply'):
+        feed_apply(store, patch)
     if patch.get('mood'):
         store['mood'] = patch['mood']
     if patch.get('status'):
@@ -1042,7 +1247,7 @@ def apply(store, patch):
 def main():
     global TZ
     ap = argparse.ArgumentParser()
-    ap.add_argument('mode', choices=['chat', 'letter', 'reply', 'memory', 'nudge', 'apply', 'push'])
+    ap.add_argument('mode', choices=['chat', 'letter', 'reply', 'memory', 'nudge', 'apply', 'push', 'feed', 'feedpost'])
     ap.add_argument('patch', nargs='?')
     ap.add_argument('--date', default='')
     ap.add_argument('--force', action='store_true')
@@ -1079,7 +1284,11 @@ def main():
     elif a.mode == 'reply':
         patch = make_reply(store, cfg, a.date or letter_day())
     elif a.mode == 'nudge':
-        patch = make_nudge(store, cfg)
+        patch = make_nudge(store, cfg) or maybe_auto_feed(store, cfg)
+    elif a.mode == 'feed':
+        patch = make_feed_reply(store, cfg) if feed_pending(store) else make_feed_post(store, cfg)
+    elif a.mode == 'feedpost':
+        patch = make_feed_post(store, cfg, force_official=True)
     else:
         mem = make_memory(store, cfg, force=True)
         patch = {'memory': mem} if mem else None
