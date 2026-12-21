@@ -273,7 +273,9 @@
     updateBusy();
     pumpAI();
   }
+  var D_CHAT_BUSY = false;
   function busyWith(mode, date) {
+    if (mode === 'chat' && D_CHAT_BUSY) return true;
     var all = (AI.running ? [AI.running] : []).concat(AI.queue);
     return all.some(function (j) { return j.mode === mode && (!date || j.inputs.date === date); });
   }
@@ -467,7 +469,7 @@
       sendTimer = null;
       if (input.value.trim() && Date.now() - lastKey < 20000) return scheduleReply();   // 아직 치는 중이면 기다림
       runChat();
-    }, REPLY_WAIT);
+    }, directOn() ? 5000 : REPLY_WAIT);
   }
   input.addEventListener('input', function () { lastKey = Date.now(); if (sendTimer) scheduleReply(); });
   function autosize() {
@@ -1166,6 +1168,180 @@
   }
   function callReply() { if (directOn()) callDirect(); else runChat(); }
 
+
+  // ---------------------------------------------------------------- ⚡ 2단계: 채팅 답장도 폰에서 바로
+  //   GitHub 의 make_chat 과 같은 규칙 (반응 · 이모티콘 · 메모 · 가챠 · 사진 · 기분 · 상태 · 타임라인). 사진을 보낸 메시지는 GitHub 로.
+  function dC(k, d) { var v = cfg[k]; return (v == null || v === '' || (Array.isArray(v) && !v.length)) ? d : v; }
+  var D_REACT_CHOICES = '❤️ 🥰 😂 🥺 😢 😮 😳 😤 🤭 👍 🔥 🫶 😴 🙄';
+  var D_MOOD_CHOICES = '😊 기분 좋음 / 🥰 설렘 / 😌 평온 / 😴 졸림 / 🥺 보고 싶음 / 😤 삐짐 / 😢 서운 / 😳 부끄 / 🙄 귀찮음 / 😏 장난기 / 🔥 신남 / 😰 걱정';
+  var D_PHOTO_RULE = '- 아주 가끔(대화 여러 번에 한 번 정도), 상황에 어울릴 때만 사진을 보낼 수 있어. 그때는 말풍선 하나를 통째로 (사진: 무엇을 찍은 사진인지 짧은 설명) 형식으로 써. 괄호는 사진에만 써.';
+  var D_PHOTO_DETAIL = '- 사진을 보낼 때는 설명에 장소, 시간대, 날씨, 사진에 보이는 것을 구체적으로 넣어. 이 설명으로 그림이 그려져 (예: (사진: 눈 덮인 그린델발트 목장, 아침, 양 두 마리랑 누워 있는 게으른 젖소)).';
+  var D_KEYLINE = function (key) { return new RegExp('^[ \\t]*[`*_\\[(]*[ \\t]*(?:' + key + ')[ \\t]*[`*_\\])]*[ \\t]*[:：][ \\t]*[`*_]*[ \\t]*(.+?)[ \\t]*[`*_\\])]*[ \\t]*$', 'gm'); };
+  function dTake(text, key) { var re = D_KEYLINE(key), got = [], m; while ((m = re.exec(text))) got.push(m[1].trim()); return { text: text.replace(D_KEYLINE(key), ''), got: got }; }
+  var D_STK = /\[\s*이모티콘\s*[:：]\s*([^\]\s]+)\s*\]/;
+  var D_PHOTO = /\(\s*사진\s*[:：]\s*([^()]+?)\s*\)/g;
+  function dStickers() { return (STK || []).filter(function (x) { return !x.gacha || owned(x.id); }); }
+  function dFeedDigest(n) {
+    var u = cfg.user_name || '나', lab = { official: '공계', secret: '비계', mine: u + ' 계정' };
+    return (store.feed || []).slice(-n).map(function (p) {
+      var rt = p.rt, body = rt ? '알티 — ' + rt.handle + ': ' + String(rt.text).slice(0, 90) + (p.text ? ' / 한마디: ' + p.text.slice(0, 60) : '') : String(p.text || '').slice(0, 120);
+      var l = '[' + p.at.slice(5, 16).replace('T', ' ') + '] (' + (lab[p.by] || p.by) + ') ' + body;
+      (p.comments || []).filter(function (c) { return ['mine', 'official', 'secret'].indexOf(c.by) >= 0; }).slice(-3).forEach(function (c) {
+        l += '\n    ↳ ' + (c.by === 'mine' ? u : c.by === 'official' ? '네 공계' : '네 비계') + ': ' + String(c.text).slice(0, 80);
+      });
+      return l;
+    }).join('\n') || '(아직 글 없음)';
+  }
+  function dClean(text) {
+    text = text.replace(/\*[^*\n]+\*/g, '');
+    return text.split('\n').map(function (l) {
+      var t = l.trim();
+      var isPhoto = /^\(\s*사진\s*[:：][^()]+\)$/.test(t);
+      if (/^\([^()]*\)$/.test(t) && !isPhoto) return null;
+      t = t.replace(/^\[[0-9: \-]+\]\s*/, '');
+      if (!isPhoto) t = t.replace(/\s*\((?!\s*사진\s*[:：])[^()\n]{1,20}\)\s*/g, ' ').trim();
+      return t;
+    }).filter(function (x) { return x !== null; }).join('\n').trim();
+  }
+  function dBubbles(text) {
+    var limit = +dC('max_bubbles', 4), name = aiName().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    text = dClean(text).replace(D_PHOTO, function (_, d) { return '\n(사진: ' + d.trim() + ')\n'; });
+    var parts = text.split(/\n+/).map(function (p) { return p.trim().replace(new RegExp('^' + name + '\\s*[:：]\\s*'), '').trim().replace(/^["“”]+|["“”]+$/g, '').trim(); }).filter(Boolean);
+    var solo = function (x) { return /^\(\s*사진\s*[:：][^()]+\)$/.test(x) || new RegExp('^' + D_STK.source + '$').test(x); };
+    if (cfg.one_sentence) {
+      var out = []; parts.forEach(function (p) { out = out.concat(solo(p) ? [p] : p.split(/(?<=[.!?…~])\s+(?=\S)/).map(function (x) { return x.trim(); }).filter(Boolean)); }); parts = out;
+    }
+    while (parts.length > limit) {
+      var i = -1; for (var k = parts.length - 1; k > 0; k--) if (!solo(parts[k]) && !solo(parts[k - 1])) { i = k; break; }
+      if (i < 0) { parts = parts.slice(0, limit); break; }
+      parts.splice(i - 1, 2, parts[i - 1] + ' ' + parts[i]);
+    }
+    return parts.length ? parts : ['…'];
+  }
+  function dRows(texts, at, model) {
+    var ok = {}; dStickers().forEach(function (x) { ok[x.id] = 1; });
+    var rows = [];
+    texts.forEach(function (b) {
+      var m = new RegExp('^\\s*' + D_STK.source + '\\s*$').exec(b);
+      if (m) { if (ok[m[1]] && cfg.sticker_on !== false) rows.push({ id: uid('a'), from: 'ai', text: '', sticker: m[1], at: at, model: model, direct: true }); return; }
+      b = b.replace(new RegExp(D_STK.source, 'g'), '').replace(/[ \t]{2,}/g, ' ').trim();
+      if (b) rows.push({ id: uid('a'), from: 'ai', text: b, at: at, model: model, direct: true });
+    });
+    return rows.length ? rows : [{ id: uid('a'), from: 'ai', text: '…', at: at, model: model, direct: true }];
+  }
+  function dRoll() {
+    var R = [['miss', 15], ['N', 50], ['R', 25], ['SR', 8], ['SSR', 2]], x = Math.random() * 100, rar = 'N';
+    for (var i = 0; i < R.length; i++) { x -= R[i][1]; if (x < 0) { rar = R[i][0]; break; } }
+    if (rar === 'miss') return { miss: true, id: 'miss', r: '', e: '💨', name: '꽝', desc: '빈 캡슐' };
+    var pool = GACHA.items.filter(function (it) { return it.r === rar; }); if (!pool.length) pool = GACHA.items.filter(function (it) { return it.r === 'N'; });
+    var it = pool[Math.floor(Math.random() * pool.length)];
+    return { id: it.id, type: it.type || '', r: it.r || '', e: it.e || '', name: it.name || '', desc: it.desc || '' };
+  }
+  async function chatDirect() {
+    var upto = store.answered_upto || '';
+    var pending = dView().filter(function (r) { return r.from === 'me' && r.at > upto && r.call !== 'end' && !r.incall; });
+    if (!pending.length) return true;
+    if (pending.some(function (r) { return r.img; })) return false;                          // 사진은 GitHub 가 열어 봄
+    var u = cfg.user_name || '나', day = stamp().slice(0, 10), hm2 = stamp().slice(11, 16), R = Math.random;
+    var letters = store.letters || {}, lk = Object.keys(letters).sort().pop();
+    var p = dJosa('지금은 ' + dDateLabel(day) + ' ' + hm2 + dTodayNote(day) + '. ' + u + '이(가) 메시지를 보냈어. 이어서 답장해.\n\n') +
+      '# 기억 (지금까지 알게 된 것)\n' + (((store.memory || {}).summary) || '(아직 없음)') + '\n\n' +
+      '# 최근 편지\n' + (lk && letters[lk].body ? String(letters[lk].body).slice(0, 400) : '(없음)') + '\n\n' +
+      '# 대화 (마지막이 방금 온 메시지)\n' + dHistory() + '\n\n' +
+      '# 쓰는 법\n' + dNames(((cfg.prompt || {}).chat || '').trim() || '짧은 말풍선 1~3개. 메신저처럼 자연스럽게.') + '\n' +
+      '- 말풍선마다 줄을 바꿔. 메시지 본문만, 최대 ' + dC('max_bubbles', 4) + '줄.\n' + dNames(((cfg.prompt || {}).photo || '').trim() || D_PHOTO_RULE);
+    var stks = dStickers();
+    if (stks.length && cfg.sticker_on !== false) p += '\n- 가끔(대화 대여섯 번에 한 번쯤) 말풍선 하나 대신 이모티콘을 보낼 수 있어. 그때는 한 줄을 통째로 `[이모티콘:아이디]`로 써. 쓸 수 있는 이모티콘: ' + stks.map(function (x) { return x.id + ' = ' + x.label; }).join(' / ');
+    if (cfg.react_on !== false) {
+      var recent = store.chat.filter(function (r) { return r.react_ai; }).map(function (r) { return r.react_ai; }).slice(-4);
+      p += dJosa('\n- ' + u + '의 마지막 메시지에 마음이 움직였을 때만(대화 서너 번에 한 번쯤) 맨 첫 줄에 `반응: (이모지 하나)`를 써. 메신저에서 말풍선에 이모지 반응을 다는 거야. 그 메시지 내용과 네 감정에 딱 맞는 걸 골라 (예: ' + D_REACT_CHOICES + '). 안 달 거면 그 줄은 아예 쓰지 마.');
+      if (recent.length) p += '\n- 최근에 단 반응: ' + recent.join(' ') + ' — 같은 이모지만 반복하지 말고 상황에 맞게 바꿔.';
+    }
+    if (cfg.memo_on !== false && R() < 1 / 5) p += dJosa('\n- 이번 답장에는 꼭, 대사를 다 쓴 뒤 기분 줄 바로 앞에 `메모: (속마음 한두 문장)`을 따로 한 줄로 써 (기분 줄이 있어도 메모를 빼먹지 마). ' + u + '에게는 말하지 않은 지금의 속마음이야 (비밀 일기 같은 것). ' + u + '은(는) 이 메모를 절대 볼 수 없다고 생각하고 솔직하게, 네 말투로. 말풍선 대사에는 메모 얘기를 하지 마.');
+    var pulled = null;
+    if (cfg.gacha_ai_on !== false && GACHA.items.length && R() < 1 / 5) {
+      pulled = dRoll();
+      p += pulled.miss ? '\n- 방금 너도 심심해서 가챠(뽑기)를 한 번 돌렸는데 꽝이 나왔어. 답장 중에 네 성격대로 짧게 한마디 해 (투덜대거나, 아쉬워하거나).'
+        : dJosa('\n- 방금 너도 가챠(뽑기)를 한 번 돌렸는데 [' + pulled.r + '] ' + pulled.e + " '" + pulled.name + "'(" + pulled.desc + ')이(가) 나왔어. 답장 중에 네 성격대로 자연스럽게 그 얘기를 해. 대부분은 네가 갖고 자랑하지만, 마음에 들거나 ' + u + '이(가) 좋아할 것 같으면 ' + u + '에게 선물해도 돼. 대사를 다 쓴 뒤 기분 줄 앞에 `가챠: 선물` 또는 `가챠: 내 거`를 따로 한 줄로 써.');
+    }
+    var ai_inv = ((store.gacha || {}).ai_inv) || {}, coll = Object.keys(ai_inv).filter(function (k) { return ai_inv[k] > 0 && GACHA.byId[k]; });
+    if (coll.length) p += dJosa('\n- 네가 가챠로 뽑아서 갖고 있는 것: ' + coll.map(function (k) { var it = GACHA.byId[k]; return k + ' = ' + (it.e || '🧸') + ' ' + it.name + (ai_inv[k] > 1 ? ' ×' + ai_inv[k] : ''); }).join(' / ') +
+      '. ' + u + '이(가) 이 중에 뭘 달라고 조르거나 갖고 싶어 하면, 네 성격대로 반응하고(투덜대거나 놀려도 되지만 결국 주는 경우가 많아) 줄 거면 대사를 다 쓴 뒤 기분 줄 앞에 `선물: 아이디`를 따로 한 줄로 써. 안 줄 거면 그 줄은 쓰지 마.');
+    var liked = TL ? (store.feed || []).filter(function (q) { return q.by === 'secret' && q.liked_me && q.like_told === false; }).slice(-2) : [];
+    if (liked.length) p += dJosa('\n- ' + u + '이(가) 네 비계 글 ' + liked.map(function (q) { return '"' + String(q.text || (q.rt || {}).text || '').slice(0, 50) + '"' + (q.rt && !q.text ? ' (알티한 글)' : ''); }).join(' / ') + '에 마음(좋아요)을 찍었어. 이번 답장 어딘가에서 네 성격대로 자연스럽게 아는 척해 (예: 너 그거 마음 찍었더라). 대화 흐름이 어색하지 않게.');
+    if (TL && (store.feed || []).length) p += dJosa('\n- 참고로 요즘 네 SNS(공계·비계)와 ' + u + ' 계정에 올라온 글이야. ' + u + '이(가) 그 얘기를 하면 알아듣고 자연스럽게 받아쳐:\n') + dFeedDigest(5).split('\n').map(function (l) { return '  ' + l; }).join('\n');
+    if (cfg.mood_on !== false) p += '\n- 맨 마지막 줄에는 지금 네 기분을 `기분: (이모지 하나) (두세 글자)`로 써. 상태·메모·가챠·선물 줄을 쓰라고 했으면 그 줄들은 전부 기분 줄 앞에 따로따로 쓰고, 하나도 빼먹지 마. 화면 위에 작게 표시돼 (예: ' + D_MOOD_CHOICES + '). 대사에서 기분 얘기를 따로 할 필요는 없어.';
+    if (cfg.status_on !== false && R() < 1 / 6) p += dJosa('\n- 이번엔 메신저 프로필 상태 메시지도 꼭 바꿔. 대사 다 쓴 뒤, 기분 줄 바로 앞에 `상태: (20자 안쪽 한 줄)`을 따로 한 줄로 써. 지금 네 상황이나 기분을 네 말투로, 지금 것과 다르게 (지금 상태 메시지: ' + (((store.status || {}).text) || '(없음)') + '). 대사에서 상태 메시지 얘기는 하지 마.');
+    if (cfg.photo_diary_on !== false) {
+      p += '\n' + D_PHOTO_DETAIL;
+      if (R() < 1 / 8) p += '\n- 이번 답장에는 지금 네가 있는 곳이나 보고 있는 걸 찍은 사진 한 장을 같이 보내. 말풍선 하나를 (사진: ...)으로 쓰고, 나머지는 평소처럼 대답.';
+      p += dJosa('\n- ' + u + '이(가) 사진을 보여 달라거나 지금 뭐 하는지 보여 달라고 하면 (사진: ...)으로 보내 줘.');
+    }
+    if (pending.length > 1) p += dJosa('\n- 네 마지막 답장 뒤로 ' + u + '이(가) 메시지를 ' + pending.length + '개 보냈어. 전부 다 읽고, 하나씩 따로 대꾸하지 말고 한 흐름으로 자연스럽게 답해.');
+    p += '\n- 네가 바로 앞에서 이미 한 말은 되풀이하지 말고, 대화를 이어 가.';
+    var cards = pending.filter(function (r) { return r.card; }).map(function (r) { return r.card; });
+    if (cards.length) {
+      p += dJosa('\n- ' + u + '이(가) 가챠(뽑기)에서 뽑은 걸 너한테 보여 줬어. 네 성격대로 그 물건에 반응해 줘.');
+      if (cards.some(function (c) { return c.r === 'SSR'; })) p += ' 특히 SSR 카드는 아주 드물게 나오는 특별 카드야. 카드 설명의 주제로, 평소보다 진심이 담긴 특별한 말을 해 줘 (평소엔 잘 안 하는 말이면 더 좋아).';
+    }
+    var res = await geminiDirect(dSystem(), p, { max: 4096, timeout: 40000, hedge: 9000 });
+    var at = stamp(), text = res.text, emoji = null, t;
+    t = dTake(text, '반응'); text = t.text; if (t.got[0] && !/[0-9A-Za-z가-힣ㄱ-ㅎ]/.test(t.got[0])) emoji = t.got[0].split(/\s+/)[0];
+    t = dTake(text, '선물'); text = t.text; var handed = t.got;
+    t = dTake(text, '가챠'); text = t.text; var gives = t.got;
+    t = dTake(text, '(?:비밀[ \\t]*)?메모'); text = t.text; var memos = t.got;
+    t = dTake(text, '기분'); text = t.text; var moods = t.got;
+    t = dTake(text, '상태(?:[ \\t]*메시지)?'); text = t.text; var sts = t.got;
+    var rows = dRows(dBubbles(text.trim()), at, res.model);
+    var upd = { rows: rows, upto: pending.map(function (r) { return r.at; }).sort().pop() };
+    if (emoji && cfg.react_on !== false) upd.react = [pending[pending.length - 1].id, emoji];
+    if (memos.length && cfg.memo_on !== false) upd.memo = { id: uid('n'), at: at, text: memos.join(' ').slice(0, 400) };
+    if (moods.length) { var mm = moods[moods.length - 1], me = /^(\S+?)\s+(.+)$/.exec(mm); upd.mood = me && !/[0-9A-Za-z가-힣ㄱ-ㅎ]/.test(me[1]) ? { e: me[1], t: me[2].slice(0, 8), at: at } : { e: '', t: mm.slice(0, 8), at: at }; }
+    if (sts.length) upd.status = { text: sts[sts.length - 1].replace(/^["'“”]+|["'“”]+$/g, '').slice(0, 40), at: at };
+    upd.photos = rows.filter(function (r) { return PHOTO_RE.test((r.text || '').trim()); }).map(function (r) { return { id: r.id, at: r.at, text: PHOTO_RE.exec(r.text.trim())[1] }; });
+    if (liked.length) upd.likeTold = liked.map(function (q) { return q.id; });
+    if (pulled) {
+      var give = !pulled.miss && gives.some(function (g) { return /선물|준|줄/.test(g) && g.indexOf('내') < 0; });
+      rows.unshift({ id: uid('a'), from: 'ai', text: '', card: Object.assign({}, pulled, { gift: give, by: 'ai' }), at: at, model: res.model, direct: true });
+      if (!pulled.miss) upd.gachaAi = { id: pulled.id, gift: give };
+    }
+    if (handed[0]) {
+      var h = handed[0], hit = coll.indexOf(h) >= 0 ? h : coll.filter(function (k) { var n = GACHA.byId[k].name; return n.indexOf(h) >= 0 || h.indexOf(n) >= 0; })[0];
+      if (hit) { var it = GACHA.byId[hit]; rows.push({ id: uid('a'), from: 'ai', text: '', card: { id: it.id, type: it.type || '', r: it.r || '', e: it.e || '', name: it.name, desc: it.desc || '', gift: true, by: 'ai', handed: true }, at: at, model: res.model, direct: true }); upd.give = hit; }
+    }
+    function applyTo(d) {
+      if (upd.upto <= (d.answered_upto || '')) return false;            // 그 사이 다른 데서 이미 답함
+      var have = {}; d.chat.forEach(function (x) { have[x.id] = 1; });
+      upd.rows.forEach(function (x) { if (!have[x.id]) d.chat.push(x); });
+      d.answered_upto = upd.upto;
+      if (upd.react) d.chat.forEach(function (x) { if (x.id === upd.react[0]) x.react_ai = upd.react[1]; });
+      if (upd.memo) d.memos = (d.memos || []).concat([upd.memo]).slice(-300);
+      if (upd.mood) d.mood = upd.mood;
+      if (upd.status) d.status = upd.status;
+      if (upd.photos.length) { var hv = {}; (d.photos || []).forEach(function (x) { hv[x.id] = 1; }); d.photos = (d.photos || []).concat(upd.photos.filter(function (x) { return !hv[x.id]; })).slice(-300); }
+      if (upd.likeTold) (d.feed || []).forEach(function (q) { if (upd.likeTold.indexOf(q.id) >= 0) q.like_told = true; });
+      var g = null;
+      if (upd.gachaAi || upd.give) { g = d.gacha = d.gacha || {}; g.inv = g.inv || {}; g.ai_inv = g.ai_inv || {}; }
+      if (upd.gachaAi) {
+        var gid = upd.gachaAi.id;
+        if (upd.gachaAi.gift) { if (g.inv[gid]) g.pt = (g.pt == null ? 30 : g.pt) + 3; g.inv[gid] = (g.inv[gid] || 0) + 1; }
+        else g.ai_inv[gid] = (g.ai_inv[gid] || 0) + 1;
+      }
+      if (upd.give && g.ai_inv[upd.give] > 0) {
+        g.ai_inv[upd.give]--; if (!g.ai_inv[upd.give]) delete g.ai_inv[upd.give];
+        if (g.inv[upd.give]) g.pt = (g.pt == null ? 30 : g.pt) + 3; g.inv[upd.give] = (g.inv[upd.give] || 0) + 1;
+      }
+      return true;
+    }
+    var local = JSON.parse(JSON.stringify(store));
+    if (applyTo(local)) setStore(local);
+    renderChat(); updateBusy();
+    await saveChat(function (d) { applyTo(d); }, '답장 (바로)');      // 주의: mutate 가 값을 돌려주면 그 값이 저장됨 → 아무것도 돌려주지 않게
+    var memEvery = +dC('memory_every', 40), mu = ((store.memory || {}).upto) || '';                      // 기억 정리는 뒤에서 GitHub 가 (안 기다림)
+    if (store.chat.filter(function (r) { return r.at > mu; }).length >= memEvery && !busyWith('memory')) requestAI('memory');
+    return true;
+  }
+
   // ---------------------------------------------------------------- 가챠 (포인트 · 뽑기 · 도감)
   //   전부 data/chat.json 의 gacha 칸에 (암호화돼서) 저장. AI 는 카드를 보여 줄 때만 부름.
   var GACHA = { items: [], miss: [], byId: {} };
@@ -1358,7 +1534,17 @@
     clearTimeout(sendTimer); sendTimer = null;
     if (!unanswered().length) return;
     if (directOn() && (directBusy || unanswered().every(function (r) { return r.incall; })) && !runChat.fallback) return;   // 통화는 폰에서 바로 (GitHub 와 겹치지 않게)
-    runChat.fallback = false;
+    var fb = runChat.fallback; runChat.fallback = false;
+    var normal = function () { return unanswered().filter(function (x) { return !x.incall; }); };
+    if (directOn() && !fb && normal().length) {          // ⚡ 2단계: 채팅도 폰에서 바로
+      if (D_CHAT_BUSY) return;
+      D_CHAT_BUSY = true; renderChat(); updateBusy();
+      var ok = false;
+      try { ok = await chatDirect(); }
+      catch (e) { console.log('[바로 답장 실패 → GitHub]', e.message); toast('⚡ 바로 답장 실패: ' + String(e.message).replace('제미나이를 바로 부르지 못했어요 ', '').slice(0, 80) + ' → 천천히 답할게요', 4500); }
+      D_CHAT_BUSY = false; renderChat(); updateBusy();
+      if (ok) { if (normal().length) runChat(); return; }
+    }
     renderChat();
     var r = await requestAI('chat');
     if (r !== 'success' && call && call.cid) { call.failed = true; paintCall(); }
@@ -1578,7 +1764,7 @@
     h += '<div class="sec"><h3>AI</h3><p class="desc">Google AI Studio의 모델 목록에서 이름을 복사해 넣으세요. 한 줄에 하나, 위에서부터 시도해요 (틀리거나 한도가 차면 다음 줄).</p>' +
       '<div class="field"><label>편지용 모델</label><textarea data-p="models.main" data-lines="1" placeholder="모델 이름">' + esc((draft.models.main || []).join('\n')) + '</textarea></div>' +
       '<div class="field"><label>⚡ 폰에서 바로 부를 제미나이 키</label><textarea data-p="direct_keys" data-lines="1" placeholder="AQ.… (한 줄에 하나, 예비 키는 아랫줄)">' + esc((draft.direct_keys || []).join('\n')) + '</textarea>' +
-        '<p class="hint">넣으면 전화가 GitHub 를 거치지 않고 바로 연결돼서 훨씬 빨라요. 열쇠로 잠가서 저장돼요. 비우면 예전처럼 GitHub 로.</p>' +
+        '<p class="hint">넣으면 전화랑 채팅 답장이 GitHub 를 거치지 않고 바로 와서 훨씬 빨라요. 열쇠로 잠가서 저장돼요. 비우면 예전처럼 GitHub 로.</p>' +
         '<p class="hint">마지막 바로 연결: ' + esc((function () { try { return localStorage.getItem('direct_last') || '아직 없음'; } catch (e) { return '-'; } })()) + '</p></div>' +
       '<div class="field"><label>메시지용 모델</label><textarea data-p="models.light" data-lines="1" placeholder="모델 이름 (메시지·답글·기억 정리)">' + esc((draft.models.light || []).join('\n')) + '</textarea></div>' +
       '<div class="field"><div class="lab">생각 단계 · 메시지</div>' + seg('think.chat', THINK) + '</div>' +
