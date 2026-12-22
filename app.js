@@ -830,9 +830,9 @@
       '<div class="scroll" id="tlBody"></div>';
     var g = $('#tabGacha'); g.parentNode.insertBefore(sec, g);
     if (SNS) {                                    // SNS 앱: 타임라인이 첫 화면, 🔔 로 알림 켜고 끄기
-      var bell = document.createElement('button'); bell.className = 'ico'; bell.id = 'tlBell'; bell.setAttribute('aria-label', '알림'); bell.textContent = '🔔';
+      var bell = document.createElement('button'); bell.className = 'ico'; bell.id = 'tlSetBtn'; bell.setAttribute('aria-label', '설정'); bell.textContent = '⚙️';
       $('.bar', sec).insertBefore(bell, $('#tlNew', sec));
-      bell.onclick = snsBell;
+      bell.onclick = openSnsSet;
       setTimeout(function () { goTab('tabFeed'); }, 0);
     }
     $$('.tl-seg button', sec).forEach(function (x) { x.onclick = function () { tlView = x.dataset.tl; tlOpen = null; renderFeed(); $('#tlBody').scrollTop = 0; }; });
@@ -888,7 +888,7 @@
       if (file) { toast('사진 올리는 중…', 8000); path = (await Core.uploadImage(file, 'profile')).path; }
       await track(Core.modifyJSON(CONFIG, {}, function (d) { d['tl_av_' + by] = path; }, '타임라인 프사'));
       cfg['tl_av_' + by] = path; delete tlPics[by];
-      toast(file ? '프사를 바꿨어요' : '기본 프사로 돌렸어요'); renderFeed();
+      toast(file ? '프사를 바꿨어요' : '기본 프사로 돌렸어요'); renderFeed(); if ($('#snsSet')) paintSnsSet();
     } catch (e) { handleErr(e); }
   }
   function feedList() { return (store.feed || []).filter(function (p) { return p.by === tlView || (p.by === 'mine' && mentionOf(p.text) === tlView); }).slice().reverse(); }
@@ -926,7 +926,7 @@
 
 
     var h = '<div class="tl-prof">' + tlAv(tlView) + '<div class="tl-pn">' + tlName(tlView).replace('<em class="tl-me">나</em>', '') + '</div>' +
-      (tlView !== 'mine' && acc(tlView).handle ? '<button class="tl-pbtn" data-at="1">@ 멘션</button>' : '') + '<button class="tl-pbtn" data-pic="1">📷 프사</button>' + (cfg['tl_av_' + tlView] ? '<button class="tl-pbtn" data-picdel="1">기본</button>' : '') + '</div>';
+      (tlView !== 'mine' && acc(tlView).handle ? '<button class="tl-pbtn" data-at="1">@ 멘션</button>' : '') + (SNS ? '' : '<button class="tl-pbtn" data-pic="1">📷 프사</button>' + (cfg['tl_av_' + tlView] ? '<button class="tl-pbtn" data-picdel="1">기본</button>' : '')) + '</div>';
     h += loading ? '<p class="tl-load">✨ ' + esc(aiName()) + iga(aiName()) + ' 새 글을 쓰는 중…</p>' : '';
     if (!list.length) h += '<p class="empty" style="margin-top:28%">' + (tlView === 'mine' ? '아직 내 글이 없어요<br>✏️를 눌러 글을 써 보세요' : '아직 글이 없어요<br>✨를 누르면 새 글을 불러와요') + '</p>';
     list.forEach(function (p) {
@@ -2258,6 +2258,34 @@
   function readCode(v) {
     var m = /SNS1\.([A-Za-z0-9+/=]+)/.exec(String(v || '').replace(/\s+/g, ''));
     try { var o = m && JSON.parse(atob(m[1])); return o && o.t && o.k ? o : null; } catch (e) { return null; }
+  }
+  // SNS 앱 설정 (⚙️): 알림 · 계정별 프사
+  function openSnsSet() {
+    var el = $('#snsSet');
+    if (!el) {
+      el = document.createElement('div'); el.id = 'snsSet'; el.className = 'sns-set';
+      el.addEventListener('click', function (e) {
+        if (e.target === el || e.target.closest('[data-close]')) return el.remove();
+        if (e.target.closest('[data-bell]')) return snsBell().then(paintSnsSet);
+        var b = e.target.closest('[data-avpic]');
+        if (b) { var fi = document.createElement('input'); fi.type = 'file'; fi.accept = 'image/*'; var who = b.dataset.avpic; fi.onchange = function () { if (fi.files[0]) setTlAvatar(who, fi.files[0]); }; fi.click(); return; }
+        b = e.target.closest('[data-avdel]'); if (b) return setTlAvatar(b.dataset.avdel, null);
+      });
+      document.body.appendChild(el);
+    }
+    paintSnsSet();
+  }
+  async function paintSnsSet() {
+    var el = $('#snsSet'); if (!el) return;
+    var st = 'off'; try { st = await pushStatus(); } catch (e) {}
+    var lab = { official: '🌐 공계', secret: '🔒 비계', mine: '💗 내 계정' };
+    el.innerHTML = '<div class="sns-card"><div class="sns-hd"><b>설정</b><button class="ico" data-close="1" aria-label="닫기">✕</button></div>' +
+      '<div class="sns-sec"><div class="sns-lab">알림</div><button class="sns-row" data-bell="1"><span>🔔 타임라인 알림</span><em>' + (st === 'on' ? '켜짐 · 누르면 끄기' : '꺼짐 · 누르면 켜기') + '</em></button></div>' +
+      '<div class="sns-sec"><div class="sns-lab">프로필 사진</div>' + ['official', 'secret', 'mine'].map(function (k) {
+        return '<div class="sns-av">' + tlAv(k) + '<div class="sns-nm"><b>' + lab[k] + '</b><span>' + esc(acc(k).handle || '') + '</span></div>' +
+          '<button class="tl-pbtn" data-avpic="' + k + '">📷 바꾸기</button>' + (cfg['tl_av_' + k] ? '<button class="tl-pbtn" data-avdel="' + k + '">기본</button>' : '') + '</div>';
+      }).join('') + '</div></div>';
+    $$('#snsSet [data-ai]').forEach(paintAvatar);
   }
   async function snsBell() {
     var st = 'off'; try { st = await pushStatus(); } catch (e) {}
