@@ -950,7 +950,7 @@
       var cms = p.comments || [], open = tlOpen === p.id || cms.length <= 6;
       var shown = open ? cms : cms.slice(0, 3);
       var likes = (p.by === 'secret' ? 0 : (p.likes || 0)) + (p.liked_me ? 1 : 0) + (p.liked_ai ? 1 : 0);      // 비계는 하트랑만: 남의 마음은 없음
-      var plainRt = p.rt && !dCleanRt(p.text, p.rt), more = shown.length > 0;
+      var plainRt = p.rt && !dCleanRt(p.text, p.rt), more = false;     // 본 글 밑엔 줄 없이 구분선
       var col = function (av, line) { return '<div class="tw-col">' + av + (line ? '<i class="tw-line"></i>' : '') + '</div>'; };
       h += '<article class="tl-post tw' + (p.rt ? ' has-rt' : '') + '" data-pid="' + esc(p.id) + '">' +
         (plainRt ? '<div class="tl-rtby">' + TW_ICON.rt + ' ' + esc(acc(p.by).name) + '님이 재게시함</div>' : '') +
@@ -964,17 +964,23 @@
         '<button data-like="1" class="' + (p.liked_me ? 'on' : '') + '" aria-label="마음">' + (p.liked_me ? TW_ICON.heartOn : TW_ICON.heart) + '<span>' + (likes ? shortNum(likes) : '') + '</span></button>' +
         '<button class="tw-off" aria-hidden="true" tabindex="-1">' + TW_ICON.mark + '</button></div>' +
         (p.liked_ai && p.by === 'mine' ? '<div class="tl-liked">' + TW_ICON.heartOn + ' ' + esc(aiName()) + iga(aiName()) + ' 좋아해요</div>' : '') + '</div></div>';
-      var byId = {}; cms.forEach(function (c) { byId[c.id] = c; });
-      var hOf = function (by, c) { return by === 'official' || by === 'secret' || by === 'mine' ? acc(by).handle : (c && c.handle) || ''; };
-      shown.forEach(function (c, i) {
-        var to = c.reply_to && byId[c.reply_to], toH = to ? hOf(to.by, to) : (plainRt ? p.rt.handle : hOf(p.by));
-        h += '<div class="tw-row tw-c' + (c.by === 'mine' ? ' mine' : '') + '">' + col(tlAv(c.by, c), i < shown.length - 1) +
-          '<div class="tl-main"><div class="tl-nm">' + tlName(c.by, c) + (c.at ? '<span> · ' + esc(tlAgo(c.at)) + '</span>' : '') + '</div>' +
-          (toH ? '<div class="tw-to"><b>' + esc(toH) + '</b> 님에게 보내는 답글</div>' : '') +
-          '<div class="tl-tx">' + tlText(c.text) + '</div>' +
-          '<div class="tl-act sm">' + (c.by !== 'mine' ? '<button data-rep="' + esc(c.id) + '" aria-label="답글">' + TW_ICON.reply + '</button>' : '<button class="tw-off" aria-hidden="true" tabindex="-1">' + TW_ICON.reply + '</button>') +
-          '<button class="tw-off" aria-hidden="true" tabindex="-1">' + TW_ICON.rt + '</button>' +
-          '<button class="tw-off' + (c.liked_ai ? ' on' : '') + '" aria-hidden="true" tabindex="-1">' + (c.liked_ai ? TW_ICON.heartOn : TW_ICON.heart) + '</button></div></div></div>';
+      // 답글 묶음: 다른 사람 답글마다 새 묶음, 그 답글에 이어 단 답글만 세로줄로 이어짐 (트위터처럼)
+      var groups = [], gIds = null;
+      shown.forEach(function (c) {
+        if (gIds && c.reply_to && gIds[c.reply_to]) { groups[groups.length - 1].push(c); gIds[c.id] = 1; }
+        else { groups.push([c]); gIds = {}; gIds[c.id] = 1; }
+      });
+      groups.forEach(function (g) {
+        h += '<div class="tw-grp">';
+        g.forEach(function (c, i) {
+          h += '<div class="tw-row tw-c' + (c.by === 'mine' ? ' mine' : '') + '">' + col(tlAv(c.by, c), i < g.length - 1) +
+            '<div class="tl-main"><div class="tl-nm">' + tlName(c.by, c) + (c.at ? '<span> · ' + esc(tlAgo(c.at)) + '</span>' : '') + '</div>' +
+            '<div class="tl-tx">' + tlText(c.text) + '</div>' +
+            '<div class="tl-act sm">' + (c.by !== 'mine' ? '<button data-rep="' + esc(c.id) + '" aria-label="답글">' + TW_ICON.reply + '</button>' : '<button class="tw-off" aria-hidden="true" tabindex="-1">' + TW_ICON.reply + '</button>') +
+            '<button class="tw-off" aria-hidden="true" tabindex="-1">' + TW_ICON.rt + '</button>' +
+            '<button class="tw-off' + (c.liked_ai ? ' on' : '') + '" aria-hidden="true" tabindex="-1">' + (c.liked_ai ? TW_ICON.heartOn : TW_ICON.heart) + '</button></div></div></div>';
+        });
+        h += '</div>';
       });
       if (!open) h += '<button class="tl-more" data-more="1">답글 ' + (cms.length - 3) + '개 더 보기</button>';
       if (waitingOn(p)) h += '<p class="tl-wait">' + esc(aiName()) + iga(aiName()) + ' 보는 중…</p>';
