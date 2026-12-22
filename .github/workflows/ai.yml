@@ -33,7 +33,7 @@ permissions:
 
 # 한 번에 하나씩 (메시지 여러 번 보내도 차례로). 선톡 예약 실행은 따로 줄 서서 답장 요청을 밀어내지 않음
 concurrency:
-  group: ai-${{ github.event_name }}-${{ inputs.mode == 'memory' && 'memory' || 'main' }}   # 기억 정리는 따로 줄: 답장을 안 막음
+  group: ai-${{ github.event_name }}-${{ (inputs.mode == 'memory' && 'memory') || ((inputs.mode == 'feed' || inputs.mode == 'feedpost') && 'feed') || 'main' }}   # 기억 정리·타임라인은 따로 줄: 톡 답장을 안 막음
   cancel-in-progress: false
 
 jobs:
