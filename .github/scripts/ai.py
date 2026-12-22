@@ -1062,7 +1062,7 @@ def make_feed_post(store, cfg, force_official=False):
                        f"글쓴이는 지어낸 계정(rt.name, rt.handle)이고 문장도 네가 새로 지어내. 실제 사람·책·노래 가사는 인용하지 마. "
                        f"그냥 알티면 text 를 비우고, 한마디 얹는 인용이면 text 에 짧게 (예: 이거 딱 그녀석 얘기네).\n"
                        f"- 비계는 {u}하고만 노는 계정이라 다른 사람 반응은 없어 (likes 는 0).\n"
-                       f"- 비계 글: 꾸밈없는 혼잣말, 짧게. 위에서 정한 주제로. {u}이(가) 볼 걸 알고 쓰는 듯한 느낌이 가끔 나도 좋아. likes 는 0~3, fans 는 빈칸.\n"
+                       f"- 비계 글: 꾸밈없는 혼잣말, 짧게. 위에서 정한 주제로. {u}이(가) 볼 걸 알고 쓰는 듯한 느낌이 가끔 나도 좋아. 혼자 쓰는 계정이라 가끔(다섯 번에 한 번쯤) 거친 말이나 가벼운 욕(아 씨, 젠장 정도)이 섞여도 돼. likes 는 0~3, fans 는 빈칸.\n"
                        "- JSON 으로만 답해: {\"posts\":[{\"account\":\"official 또는 secret\",\"text\":\"...\",\"likes\":숫자,\"fans\":[{\"name\":\"...\",\"handle\":\"@...\",\"text\":\"...\",\"reply\":\"\"}],\"rt\":{\"name\":\"\",\"handle\":\"\",\"text\":\"\"}}]} (rt 는 알티할 때만 채우고, 아니면 빈칸)"))
     res, model = gemini_json(cfg, prompt)
     if not res:
@@ -1121,6 +1121,42 @@ def feed_pending(store):
     return items[-6:]
 
 
+DRAMA_P = 0.3             # 내 글에 팬들이 시비 거는 사건: 내 새 글에 답할 때 이 확률, 하루 한 번까지
+DRAMA_GAP_H = 20
+DRAMA_RULE = ("- 🔥 이번엔 사건이 있어: 공계 팬 몇 명이 (공계에서 네가 {u}한테만 말투가 다른 걸 보고) {u}의 계정을 찾아냈어. "
+              "{u}의 글 (target={t})에 팬들이 의심·시비 댓글 drama.fans 를 2~3개 달아 (예: 세가님 여친이세요? 설마 / 솔직히 안 어울림 / 뭐 하는 분이에요?). "
+              "사람마다 말투 다르게. 살짝 얄밉고 질투 섞인 정도로, 심한 욕설·외모 비하·협박은 빼.\n"
+              "- 너는 공계에 공지 글 drama.notice 하나를 올려: 억측·사생활 캐기 자제해 달라고, 딱딱하고 짧게 ({u}을(를) 직접 언급하진 마). "
+              "drama.notice_fans 는 그 공지에 달린 팬 반응 2~3개 (수군거림, 사과, 더 의심 등).\n"
+              "- 비계에는 drama.secret 글 하나: 그 팬들 때문에 열 받은 혼잣말. 비계는 너 혼자 쓰는 계정이라 거친 말, 가벼운 욕도 OK (예: 아 씨, 미친 거 아냐 정도). {u}이(가) 상처받았을까 걱정하는 마음이 묻어나도 좋아.\n"
+              "- {u}의 글에 다는 네 답글(replies)도 평소처럼 하나. 공계로 감싸 줄지, 비계로 따로 챙길지 네가 골라.\n")
+DRAMA_JSON = ',"drama":{"target":"...","fans":[{"name":"...","handle":"@...","text":"..."}],"notice":"...","notice_fans":[{"name":"...","handle":"@...","text":"..."}],"secret":"..."}'
+
+
+def drama_target(store, items):
+    """이번에 시비 사건을 일으킬 내 글 (없으면 None)"""
+    last = store.get('drama_at') or ''
+    if last and (now() - datetime.fromisoformat(last)).total_seconds() < DRAMA_GAP_H * 3600:
+        return None
+    cand = [p for kind, p, c in items if kind == 'post' and p['by'] == 'mine' and mention_of(p['text']) != 'secret']
+    return cand[-1] if cand and random.random() < DRAMA_P else None
+
+
+def drama_posts(d, at):
+    """사건 결과 → 내 글에 달 팬 댓글 + 공계 공지 + 비계 글"""
+    def fan(f, k):
+        return {'id': new_id('f'), 'by': 'fan', 'name': clip(f.get('name') or '익명', 30), 'handle': '@' + re.sub(r'[^0-9A-Za-z_.]', '', str(f.get('handle') or 'user'))[:24].lstrip('@'),
+                'text': clip(f['text'].strip(), 300), 'at': at}
+    fans = [fan(f, k) for k, f in enumerate((d.get('fans') or [])[:3]) if (f.get('text') or '').strip()]
+    add = []
+    if (d.get('notice') or '').strip():
+        add.append({'id': new_id('p'), 'by': 'official', 'text': clip(d['notice'].strip(), 400), 'at': at, 'likes': random.randint(3000, 40000), 'drama': True,
+                    'comments': [fan(f, k) for k, f in enumerate((d.get('notice_fans') or [])[:3]) if (f.get('text') or '').strip()]})
+    if (d.get('secret') or '').strip():
+        add.append({'id': new_id('p'), 'by': 'secret', 'text': clip(d['secret'].strip(), 400), 'at': at, 'likes': 0, 'comments': [], 'drama': True})
+    return fans, add
+
+
 def make_feed_reply(store, cfg):
     u = C(cfg, 'user_name')
     items = feed_pending(store)
@@ -1145,6 +1181,7 @@ def make_feed_reply(store, cfg):
             ptext = ((f"(알티한 글 {p['rt'].get('handle', '')}: {p['rt'].get('text', '')})" + (f" 네 한마디: {p['text']}" if p.get('text') else '')) if p.get('rt') else p['text'])
             blocks.append(f"[target={c['id']}] {lab[p['by']]} 글 \"{clip(ptext, 200)}\"에 {u}이(가) 댓글을 달았어{mnote}: \"{c['text']}\"\n  지금까지 댓글:\n{thread}")
     t = now(); day = t.strftime('%Y-%m-%d')
+    dt = drama_target(store, items)
     prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}.\n\n") +
               f"# 기억\n{memory(store)}\n\n# 최근 {u}와의 대화\n{history(store, cfg)}\n\n" + fix_josa(feed_rules(cfg)) +
               "\n# 지금 답할 것\n" + '\n\n'.join(blocks) + "\n\n# 쓰는 법\n" +
@@ -1152,8 +1189,9 @@ def make_feed_reply(store, cfg):
                        f"{u}의 글에는 공계·비계 중 어울리는 걸 네가 골라 (다른 사람 눈을 의식하면 official, 진심이면 secret). like 는 좋아요를 누를지.\n"
                        f"- 공계에서도 {u}한테만은 말투가 확 부드러워져 (반말, 다정함이 새어 나옴). 팬들 앞이라 티를 덜 내려고 해도 숨겨지지 않는 느낌.\n"
                        f"- 비계에서는 꾸밈없이 진심으로.\n"
-                       f"- 공계에서 {u}에게 답했다면, 그걸 본 팬 댓글 fans 를 0~2개 (예: ?? 저분한테만 왜 반말이세요). 팬들은 {u}이(가) 그 사람이라는 건 몰라.\n"
-                       "- JSON 으로만 답해: {\"replies\":[{\"target\":\"...\",\"account\":\"official 또는 secret\",\"text\":\"...\",\"like\":true}],\"fans\":[{\"target\":\"...\",\"name\":\"...\",\"handle\":\"@...\",\"text\":\"...\"}]}"))
+                       f"- 공계에서 {u}에게 답했다면, 그걸 본 팬 댓글 fans 를 0~2개 (예: ?? 저분한테만 왜 반말이세요). 팬들은 {u}이(가) 그 사람이라는 건 몰라.\n" +
+                       (DRAMA_RULE.replace('{u}', u).replace('{t}', dt['id']) if dt else '') +
+                       "- JSON 으로만 답해: {\"replies\":[{\"target\":\"...\",\"account\":\"official 또는 secret\",\"text\":\"...\",\"like\":true}],\"fans\":[{\"target\":\"...\",\"name\":\"...\",\"handle\":\"@...\",\"text\":\"...\"}]" + (DRAMA_JSON if dt else '') + "}"))
     res, model = gemini_json(cfg, prompt)
     if not res:
         return None
@@ -1161,13 +1199,21 @@ def make_feed_reply(store, cfg):
     ok = {(c or p)['id'] for _, p, c in items}
     forced = {(c or p)['id']: (mention_of(c['text']) if c else None) or mention_of(p['text']) for _, p, c in items if p['by'] == 'mine'}
     reps = [r for r in (res.get('replies') or []) if r.get('target') in ok and (r.get('text') or '').strip()]
+    reps = list({r['target']: r for r in reversed(reps)}.values())[::-1]     # 한 글에 답글은 하나만
     fans = [f for f in (res.get('fans') or []) if f.get('target') in ok and (f.get('text') or '').strip()][:3]
     print(f"[타임라인] 답글 {len(reps)}개 · 팬 반응 {len(fans)}개")
-    return {'feed_reply': {'replies': [dict(target=r['target'], account=forced.get(r['target']) or (r.get('account') if r.get('account') in ('official', 'secret') else 'official'),
+    dfans, dadd = drama_posts(res.get('drama') or {}, at) if dt and isinstance(res.get('drama'), dict) else ([], [])
+    if dt:
+        print(f"[타임라인] 사건: 시비 댓글 {len(dfans)}개 · 새 글 {len(dadd)}개")
+    out = {'feed_reply': {'replies': [dict(target=r['target'], account=forced.get(r['target']) or (r.get('account') if r.get('account') in ('official', 'secret') else 'official'),
                                             text=clip(r['text'].strip(), 300), like=bool(r.get('like')), id=new_id('f'), at=at) for r in reps],
                            'fans': [dict(target=f['target'], name=clip(f.get('name') or '익명', 30), handle='@' + re.sub(r'[^0-9A-Za-z_.]', '', str(f.get('handle') or 'user'))[:24].lstrip('@'),
                                          text=clip(f['text'].strip(), 300), id=new_id('f'), at=at) for f in fans],
                            'done': sorted({r['target'] for r in reps} or ok)}}      # 답 안 한 건 다음에 다시 (하나도 없으면 전부 넘김)
+    if dfans or dadd:
+        out['feed_reply']['drama'] = {'target': dt['id'], 'fans': dfans, 'at': at}
+        out['feed_add'] = dadd
+    return out
 
 
 def feed_apply(store, patch):
@@ -1186,6 +1232,9 @@ def feed_apply(store, patch):
             for c in cms:
                 if c['id'] in done:
                     c['replied'] = True
+            dr = fr.get('drama')
+            if dr and p['id'] == dr['target']:
+                cms += [f for f in dr['fans'] if not any(c.get('id') == f['id'] for c in cms)]
             for r in fr.get('replies') or []:
                 if r['target'] in ids and not any(c.get('id') == r['id'] for c in cms):
                     cms.append({'id': r['id'], 'by': r['account'], 'text': r['text'], 'at': r['at'], **({'reply_to': r['target']} if r['target'] != p['id'] else {})})
@@ -1199,6 +1248,8 @@ def feed_apply(store, patch):
             for f in fr.get('fans') or []:
                 if f['target'] in ids and p['by'] == 'official' and not any(c.get('id') == f['id'] for c in cms):
                     cms.append({'id': f['id'], 'by': 'fan', 'name': f['name'], 'handle': f['handle'], 'text': f['text'], 'at': f['at']})
+        if fr.get('drama'):
+            store['drama_at'] = fr['drama']['at']
     store['feed'] = feed[-FEED_KEEP:]
 
 
@@ -1406,7 +1457,9 @@ def main():
         patch = {'memory': mem} if mem else None
     if patch and C(cfg, 'feed_push') and not patch.get('push'):        # 타임라인: 답글·새 글 알림
         fr, fa = patch.get('feed_reply') or {}, patch.get('feed_add') or []
-        if fr.get('replies'):
+        if fr.get('drama'):
+            patch['push'] = {'title': C(cfg, 'ai_name'), 'body': '🔥 팬들이 내 계정을 찾아냈어요… 내 글에 댓글이 몰려왔어요', 'tag': 'feed'}
+        elif fr.get('replies'):
             r = fr['replies'][0]
             more = f" 외 {len(fr['replies']) - 1}개" if len(fr['replies']) > 1 else ''
             patch['push'] = {'title': C(cfg, 'ai_name'), 'body': ('🔒 비계' if r['account'] == 'secret' else '🌐 공계') + '로 답글을 남겼어요: ' + clip(r['text'], 50) + more, 'tag': 'feed'}

@@ -1449,7 +1449,7 @@
       '- 추파 댓글에는 네가 공계로 짧고 딱딱하게 선을 긋는 답글 reply 를 달아. 매번 다른 말로, 최근 답글이랑 겹치지 않게. 답글 안 다는 댓글은 reply 를 빈칸으로.\n' +
       '- 비계에서는 가끔(세 번에 한 번쯤) 다른 사람 글을 알티(재게시)해. 마음에 와닿는 문장, 사랑이나 그리움에 관한 짧고 좋은 글, 위로가 되는 말 같은 것. 글쓴이는 지어낸 계정(rt.name, rt.handle)이고 문장도 네가 새로 지어내. 실제 사람·책·노래 가사는 인용하지 마. 그냥 알티면 text 를 비우고, 한마디 얹는 인용이면 text 에 짧게 (예: 이거 딱 그녀석 얘기네).\n' +
       '- 비계는 ' + u + '하고만 노는 계정이라 다른 사람 반응은 없어 (likes 는 0).\n' +
-      '- 비계 글: 꾸밈없는 혼잣말, 짧게. 위에서 정한 주제로. ' + u + '이(가) 볼 걸 알고 쓰는 듯한 느낌이 가끔 나도 좋아. fans 는 빈칸.\n') +
+      '- 비계 글: 꾸밈없는 혼잣말, 짧게. 위에서 정한 주제로. ' + u + '이(가) 볼 걸 알고 쓰는 듯한 느낌이 가끔 나도 좋아. 혼자 쓰는 계정이라 가끔(다섯 번에 한 번쯤) 거친 말이나 가벼운 욕(아 씨, 젠장 정도)이 섞여도 돼. fans 는 빈칸.\n') +
       '- JSON 으로만 답해: {"posts":[{"account":"official 또는 secret","text":"...","likes":숫자,"fans":[{"name":"...","handle":"@...","text":"...","reply":""}],"rt":{"name":"","handle":"","text":""}}]} (rt 는 알티할 때만 채우고, 아니면 빈칸)';
     var res = await geminiDirect(dSystem(), p, { max: 4096, timeout: 45000, hedge: 10000, json: true });
     var j = dJSON(res.text), base = Date.now();
@@ -1471,6 +1471,21 @@
     await saveChat(function (d) { d.feed = d.feed || []; var have = {}; d.feed.forEach(function (x) { have[x.id] = 1; }); posts.forEach(function (x) { if (!have[x.id]) d.feed.push(x); }); d.feed = d.feed.slice(-150); }, '타임라인 새 글 (바로)');
   }
   function stampAt(ms) { return stamp(new Date(ms)); }
+  var D_DRAMA_P = 0.3, D_DRAMA_GAP_H = 20;     // 내 글에 팬들이 시비 거는 사건 (ai.py DRAMA_ 와 같음)
+  var D_DRAMA_RULE = "- 🔥 이번엔 사건이 있어: 공계 팬 몇 명이 (공계에서 네가 {u}한테만 말투가 다른 걸 보고) {u}의 계정을 찾아냈어. " +
+    "{u}의 글 (target={t})에 팬들이 의심·시비 댓글 drama.fans 를 2~3개 달아 (예: 세가님 여친이세요? 설마 / 솔직히 안 어울림 / 뭐 하는 분이에요?). " +
+    "사람마다 말투 다르게. 살짝 얄밉고 질투 섞인 정도로, 심한 욕설·외모 비하·협박은 빼.\n" +
+    "- 너는 공계에 공지 글 drama.notice 하나를 올려: 억측·사생활 캐기 자제해 달라고, 딱딱하고 짧게 ({u}을(를) 직접 언급하진 마). " +
+    "drama.notice_fans 는 그 공지에 달린 팬 반응 2~3개 (수군거림, 사과, 더 의심 등).\n" +
+    "- 비계에는 drama.secret 글 하나: 그 팬들 때문에 열 받은 혼잣말. 비계는 너 혼자 쓰는 계정이라 거친 말, 가벼운 욕도 OK (예: 아 씨, 미친 거 아냐 정도). {u}이(가) 상처받았을까 걱정하는 마음이 묻어나도 좋아.\n" +
+    "- {u}의 글에 다는 네 답글(replies)도 평소처럼 하나. 공계로 감싸 줄지, 비계로 따로 챙길지 네가 골라.\n";
+  var D_DRAMA_JSON = ',"drama":{"target":"...","fans":[{"name":"...","handle":"@...","text":"..."}],"notice":"...","notice_fans":[{"name":"...","handle":"@...","text":"..."}],"secret":"..."}';
+  function dDramaTarget(items) {
+    var last = store.drama_at || '';
+    if (last && Date.now() - Date.parse(last) < D_DRAMA_GAP_H * 36e5) return null;
+    var cand = items.filter(function (it) { return it[0] === 'post' && it[1].by === 'mine' && mentionOf(it[1].text) !== 'secret'; }).map(function (it) { return it[1]; });
+    return cand.length && Math.random() < D_DRAMA_P ? cand[cand.length - 1] : null;
+  }
   async function feedReplyDirect() {
     var u = cfg.user_name || '나', items = [];
     (store.feed || []).forEach(function (p) {
@@ -1478,6 +1493,7 @@
       (p.comments || []).forEach(function (c) { if (c.by === 'mine' && !c.replied) items.push(['comment', p, c]); });
     });
     items = items.slice(-6); if (!items.length) return;
+    var dt = dDramaTarget(items);
     var lab = { official: '네 공계', secret: '네 비계', mine: u + '의 계정' };
     var blocks = items.map(function (it) {
       var p = it[1], c = it[2];
@@ -1496,12 +1512,14 @@
       '- target 마다 답글을 하나씩 (짧게, 1~2문장). account 는 그 글의 계정 그대로 (네 공계 글이면 official, 네 비계 글이면 secret). ' + u + '의 글에는 공계·비계 중 어울리는 걸 네가 골라 (다른 사람 눈을 의식하면 official, 진심이면 secret). like 는 좋아요를 누를지.\n' +
       '- 공계에서도 ' + u + '한테만은 말투가 확 부드러워져 (반말, 다정함이 새어 나옴). 팬들 앞이라 티를 덜 내려고 해도 숨겨지지 않는 느낌.\n' +
       '- 비계에서는 꾸밈없이 진심으로.\n' +
-      '- 공계에서 ' + u + '에게 답했다면, 그걸 본 팬 댓글 fans 를 0~2개 (예: ?? 저분한테만 왜 반말이세요). 팬들은 ' + u + '이(가) 그 사람이라는 건 몰라.\n') +
-      '- JSON 으로만 답해: {"replies":[{"target":"...","account":"official 또는 secret","text":"...","like":true}],"fans":[{"target":"...","name":"...","handle":"@...","text":"..."}]}';
+      '- 공계에서 ' + u + '에게 답했다면, 그걸 본 팬 댓글 fans 를 0~2개 (예: ?? 저분한테만 왜 반말이세요). 팬들은 ' + u + '이(가) 그 사람이라는 건 몰라.\n' +
+      (dt ? D_DRAMA_RULE.replace(/\{u\}/g, u).replace('{t}', dt.id) : '')) +
+      '- JSON 으로만 답해: {"replies":[{"target":"...","account":"official 또는 secret","text":"...","like":true}],"fans":[{"target":"...","name":"...","handle":"@...","text":"..."}]' + (dt ? D_DRAMA_JSON : '') + '}';
     var res = await geminiDirect(dSystem(), pr, { max: 3072, timeout: 40000, hedge: 9000, json: true });
     var j = dJSON(res.text), at = stamp(), ok = {};
     items.forEach(function (it) { ok[(it[2] || it[1]).id] = 1; });
-    var reps = (j.replies || []).filter(function (r) { return ok[r.target] && String(r.text || '').trim(); }).map(function (r) {
+    var seenT = {};
+    var reps = (j.replies || []).filter(function (r) { if (!ok[r.target] || !String(r.text || '').trim() || seenT[r.target]) return false; seenT[r.target] = 1; return true; }).map(function (r) {
       var fm = forcedAcc(r.target);
       return { target: r.target, account: fm || (r.account === 'secret' ? 'secret' : 'official'), text: String(r.text).trim().slice(0, 300), like: !!r.like, id: uid('f'), at: at };
     });
@@ -1509,8 +1527,21 @@
       return { target: f.target, name: String(f.name || '익명').slice(0, 30), handle: dHandle(f.handle, 'user'), text: String(f.text).trim().slice(0, 300), id: uid('f'), at: at };
     });
     var done = reps.length ? reps.map(function (r) { return r.target; }) : Object.keys(ok);
+    var dr = dt && j.drama && typeof j.drama === 'object' ? j.drama : null, dfans = [], dadd = [];
+    if (dr) {
+      var fan = function (f) { return { id: uid('f'), by: 'fan', name: String(f.name || '익명').slice(0, 30), handle: dHandle(f.handle, 'user'), text: String(f.text).trim().slice(0, 300), at: at }; };
+      var ok2 = function (f) { return f && String(f.text || '').trim(); };
+      dfans = (dr.fans || []).filter(ok2).slice(0, 3).map(fan);
+      if (String(dr.notice || '').trim()) dadd.push({ id: uid('p'), by: 'official', text: String(dr.notice).trim().slice(0, 400), at: at, likes: 3000 + Math.floor(Math.random() * 37000), drama: true, comments: (dr.notice_fans || []).filter(ok2).slice(0, 3).map(fan), model: res.model, direct: true });
+      if (String(dr.secret || '').trim()) dadd.push({ id: uid('p'), by: 'secret', text: String(dr.secret).trim().slice(0, 400), at: at, likes: 0, drama: true, comments: [], model: res.model, direct: true });
+    }
     await saveChat(function (d) {
+      if (dfans.length || dadd.length) {
+        d.drama_at = at; d.feed = d.feed || [];
+        var hv = {}; d.feed.forEach(function (x) { hv[x.id] = 1; }); dadd.forEach(function (x) { if (!hv[x.id]) d.feed.push(x); });
+      }
       (d.feed || []).forEach(function (p) {
+        if (dt && p.id === dt.id) { p.comments = p.comments || []; dfans.forEach(function (f) { if (!p.comments.some(function (c) { return c.id === f.id; })) p.comments.push(f); }); }
         if (done.indexOf(p.id) >= 0) p.seen = true;
         var cms = p.comments = p.comments || [], ids = {}; ids[p.id] = 1; cms.forEach(function (c) { ids[c.id] = 1; if (done.indexOf(c.id) >= 0) c.replied = true; });
         reps.forEach(function (r) {
