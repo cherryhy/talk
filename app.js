@@ -816,7 +816,7 @@
 
   // ---------------------------------------------------------------- 타임라인 (공계 · 비계 · 내 계정)
   //   timeline.json 이 있는 앱에서만 탭이 생김. 글은 data/chat.json 의 feed 칸 (암호화).
-  var TL = null, tlView = 'official', tlOpen = null, tlTimer = null;
+  var TL = null, tlView = 'official', tlOpen = null, tlTimer = null, tlTrend = null, tlQuery = '';
   var FAN_E = ['🐰', '🌙', '🐱', '🍰', '🦊', '🌸', '🐻', '⭐', '🍓', '🐶', '🫧', '🎀'];
   fetch('timeline.json', { cache: 'no-cache' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
     if (!j) return;
@@ -832,12 +832,15 @@
     if (SNS) {                                    // SNS 앱: 타임라인이 첫 화면, 🔔 로 알림 켜고 끄기
       var bell = document.createElement('button'); bell.className = 'ico'; bell.id = 'tlSetBtn'; bell.setAttribute('aria-label', '설정'); bell.textContent = '⚙️';
       $('.bar', sec).insertBefore(bell, $('#tlNew', sec));
+      var sb = document.createElement('button'); sb.className = 'ico'; sb.id = 'tlSearchBtn'; sb.setAttribute('aria-label', '검색'); sb.textContent = '🔍';
+      $('.bar', sec).insertBefore(sb, bell);
+      sb.onclick = function () { tlView = 'search'; tlTrend = null; renderFeed(); $('#tlBody').scrollTop = 0; };
       bell.onclick = openSnsSet;
       var fab = document.createElement('button'); fab.className = 'tl-fab'; fab.id = 'tlFab'; fab.setAttribute('aria-label', '글쓰기'); fab.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
       fab.onclick = function () { writePost(); }; sec.appendChild(fab);
       setTimeout(function () { goTab('tabFeed'); }, 0);
     }
-    $$('.tl-seg button', sec).forEach(function (x) { x.onclick = function () { tlView = x.dataset.tl; tlOpen = null; renderFeed(); $('#tlBody').scrollTop = 0; }; });
+    $$('.tl-seg button', sec).forEach(function (x) { x.onclick = function () { if (tlView === 'search') $('#tlBody').innerHTML = ''; tlView = x.dataset.tl; tlOpen = null; tlTrend = null; renderFeed(); $('#tlBody').scrollTop = 0; }; });
     $('#tlNew').onclick = async function () {
       if (busyWith('feedpost') || busyWith('feed') || D_FEED_BUSY) return toast('이미 불러오는 중이에요');
       toast(aiName() + iga(aiName()) + ' 글 쓰는 중…' + (directOn('feed') ? '' : ' (30초~1분)'), 2500);
@@ -846,6 +849,7 @@
     };
     $('#tlWrite').onclick = function () { writePost(); };
     $('#tlBody').addEventListener('click', feedClick);
+    $('#tlBody').addEventListener('input', function (e) { if (e.target.id === 'tlQ') { tlQuery = e.target.value; tlTrend = null; renderSearch(); } });
   }
   function afterFeed(r) { if (r !== 'success') toast('타임라인을 불러오지 못했어요. 잠시 뒤 다시 해 주세요', 3000); renderFeed(); }
   function tlRaw(k) {         // timeline.json + 설정에서 바꾼 이름·아이디
@@ -939,6 +943,8 @@
     if (!$('#tabFeed')) return;
     $$('.tl-seg button').forEach(function (x) { x.classList.toggle('on', x.dataset.tl === tlView); });
     $('#tabFeed').classList.toggle('dark', tlView === 'secret');
+    if ($('#tlSearchBtn')) $('#tlSearchBtn').classList.toggle('on', tlView === 'search');
+    if (tlView === 'search') return renderSearch();
     var list = feedList(), loading = busyWith('feedpost') || (D_FEED_BUSY && !(store.feed || []).some(waitingOn)) || (busyWith('feed') && !(store.feed || []).some(waitingOn));
 
 
@@ -989,7 +995,58 @@
     $('#tlBody').innerHTML = h;
     $$('#tlBody [data-ai]').forEach(paintAvatar);
   }
+  // ---------------------------------------------------------------- 🔍 검색 · 트렌드 화면
+  function twMini(a, nm, at, text, extra) {      // 트윗 한 줄 (검색 결과·트렌드 속 트윗)
+    return '<div class="tw-row tw-c">' + '<div class="tw-col">' + a + (extra && extra.line ? '<i class="tw-line"></i>' : '') + '</div>' +
+      '<div class="tl-main"><div class="tl-nm">' + nm + (at ? '<span> · ' + esc(at) + '</span>' : '') + '</div><div class="tl-tx">' + tlText(text) + '</div>' +
+      (extra && extra.act ? extra.act : '') + '</div></div>';
+  }
+  function renderSearch() {
+    var body = $('#tlBody');
+    if (!$('#tlQ', body)) body.innerHTML = '<div class="tw-search"><svg class="tw-i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20 20"/></svg><input id="tlQ" type="search" placeholder="검색" autocomplete="off" autocapitalize="off"></div><div id="tlSR"></div>';
+    var q = $('#tlQ', body); if (q.value !== tlQuery) q.value = tlQuery;
+    var out = '', tr = (store.trends || {}).items || [];
+    if (tlTrend) {
+      var t = tr.filter(function (x) { return x.label === tlTrend; })[0] || { label: tlTrend }, tp = (store.trend_posts || {})[tlTrend];
+      out += '<div class="tw-trhd"><button class="ico" data-trback="1" aria-label="뒤로">←</button><div><b>' + esc(tlTrend) + '</b>' + (t.about ? '<span>' + esc(t.about) + '</span>' : '') + '</div>' +
+        (tp && TREND_BUSY !== tlTrend ? '<button class="tl-pbtn" data-trre="1">새로 보기</button>' : '') + '</div>';
+      if (TREND_BUSY === tlTrend) out += '<p class="tl-load">사람들이 뭐라는지 보는 중…</p>';
+      else if (!tp) out += '<p class="empty">아직 아무도 안 떠들어요</p>';
+      if (tp && TREND_BUSY !== tlTrend) tp.posts.forEach(function (q) {
+        var rs = q.replies || [];
+        out += '<div class="tw-grp">' + twMini(tlAv('fan', q), tlName('fan', q), '', q.text, { line: rs.length, act: '<div class="tl-act sm"><button class="tw-off">' + TW_ICON.reply + '<span>' + (rs.length || '') + '</span></button><button class="tw-off">' + TW_ICON.rt + '</button><button class="tw-off">' + TW_ICON.heart + '<span>' + (q.likes ? shortNum(q.likes) : '') + '</span></button></div>' }) +
+          rs.map(function (r, i) { return twMini(tlAv('fan', r), tlName('fan', r), '', r.text, { line: i < rs.length - 1 }); }).join('') + '</div>';
+      });
+    } else if (tlQuery.trim()) {
+      var k = tlQuery.trim().toLowerCase(), hit = [];
+      (store.feed || []).forEach(function (p) {
+        var who = p.rt && !p.text ? 'fan' : p.by, src = p.rt && !p.text ? p.rt : null;
+        var txt = [p.text, p.ko, p.rt && p.rt.text, p.rt && p.rt.ko, acc(p.by).handle, acc(p.by).name].join(' ').toLowerCase();
+        if (txt.indexOf(k) >= 0) hit.push([p.at, twMini(tlAv(who, src), tlName(who, src), tlAgo(p.at), (p.rt && !p.text ? p.rt.text : p.text) || '')]);
+        (p.comments || []).forEach(function (c) {
+          var ct = [c.text, c.name, c.handle, c.by === 'official' || c.by === 'secret' || c.by === 'mine' ? acc(c.by).handle : ''].join(' ').toLowerCase();
+          if (ct.indexOf(k) >= 0) hit.push([c.at || p.at, twMini(tlAv(c.by, c), tlName(c.by, c), c.at ? tlAgo(c.at) : '', c.text)]);
+        });
+      });
+      var th = tr.filter(function (t) { return (t.label + ' ' + t.about).toLowerCase().indexOf(k) >= 0; });
+      if (th.length) out += '<div class="tw-trends">' + th.map(trRow).join('') + '</div>';
+      hit.sort(function (a, b) { return a[0] < b[0] ? 1 : -1; });
+      out += hit.length ? hit.slice(0, 40).map(function (x) { return '<div class="tw-grp">' + x[1] + '</div>'; }).join('') : (th.length ? '' : '<p class="empty">"' + esc(tlQuery.trim()) + '" 검색 결과가 없어요</p>');
+    } else {
+      out += '<div class="tw-trends"><h3>무슨 일이 일어나고 있나요?</h3>' + (tr.length ? tr.map(trRow).join('') : '<p class="empty" style="margin:18px 0">✨로 새 글을 불러오면 트렌드도 생겨요</p>') + '</div>';
+    }
+    $('#tlSR').innerHTML = out;
+    $$('#tlSR [data-ai]').forEach(paintAvatar);
+  }
+  function trRow(t) {
+    return '<button class="tw-tr' + (t.hot ? ' hot' : '') + '" data-trend="' + esc(t.label) + '"><span>' + esc(t.kind || '실시간 트렌드') + '</span><b>' + esc(t.label) + '</b>' +
+      ((store.trend_posts || {})[t.label] ? '<em>' + (store.trend_posts[t.label].posts.length) + '개의 게시물</em>' : '') + '</button>';
+  }
   function feedClick(e) {
+    var tg = e.target.closest('[data-trend]');
+    if (tg) return openTrend(tg.dataset.trend);
+    if (e.target.closest('[data-trback]')) { tlTrend = null; return renderFeed(); }
+    if (e.target.closest('[data-trre]')) return openTrend(tlTrend, true);
     if (e.target.closest('[data-pic]')) {
       var fi = document.createElement('input'); fi.type = 'file'; fi.accept = 'image/*';
       var who = tlView; fi.onchange = function () { if (fi.files[0]) setTlAvatar(who, fi.files[0]); }; fi.click(); return;
@@ -1500,7 +1557,8 @@
       '- 비계에서는 가끔(세 번에 한 번쯤) 다른 사람 글을 알티(재게시)해. 마음에 와닿는 문장, 사랑이나 그리움에 관한 짧고 좋은 글, 위로가 되는 말 같은 것. 글쓴이는 지어낸 계정(rt.name, rt.handle)이고 문장도 네가 새로 지어내. 실제 사람·책·노래 가사는 인용하지 마. 그냥 알티면 text 를 비우고, 한마디 얹는 인용이면 text 에 짧게 (예: 이거 딱 그녀석 얘기네).\n' +
       '- 비계는 ' + u + '하고만 노는 계정이라 다른 사람 반응은 없어 (likes 는 0).\n' +
       '- 비계 글: 꾸밈없는 혼잣말, 짧게. 위에서 정한 주제로. ' + u + '이(가) 볼 걸 알고 쓰는 듯한 느낌이 가끔 나도 좋아. 혼자 쓰는 계정이라 가끔(다섯 번에 한 번쯤) 거친 말이나 가벼운 욕(아 씨, 젠장 정도)이 섞여도 돼. fans 는 빈칸.\n') +
-      '- JSON 으로만 답해: {"posts":[{"account":"official 또는 secret","text":"...","likes":숫자,"fans":[{"name":"...","handle":"@...","text":"...","reply":""}],"ko":"","rt":{"name":"","handle":"","text":"","ko":""}}]} (ko 는 독일어로 썼을 때만 한국어 번역. rt 는 알티할 때만 채우고, 아니면 빈칸)';
+      '- trends: 지금 네 세계관 속 SNS 실시간 트렌드 4~5개. 1~2개는 네 공계 글·팬 반응·요즘 소문과 엮인 것 (예: 공계 해시태그, \'세가 반말\', \'세가 요즘 달라짐\' 같은 팬들 화제), 나머지는 네 세계관의 다른 소식·유행·동네 일. label 은 짧게 (해시태그 가능), kind 는 \'실시간 트렌드\' / \'트렌드 중\' / \'(분야) · 트렌드\' 같은 작은 표시, about 은 무슨 얘긴지 한 줄.\n' +
+      '- JSON 으로만 답해: {"trends":[{"label":"...","kind":"...","about":"..."}],"posts":[{"account":"official 또는 secret","text":"...","likes":숫자,"fans":[{"name":"...","handle":"@...","text":"...","reply":""}],"ko":"","rt":{"name":"","handle":"","text":"","ko":""}}]} (ko 는 독일어로 썼을 때만 한국어 번역. rt 는 알티할 때만 채우고, 아니면 빈칸)';
     var res = await geminiDirect(dSystem(), p, { max: 4096, timeout: 45000, hedge: 10000, json: true });
     var j = dJSON(res.text), base = Date.now();
     var isRt = function (q) { return q.account === 'secret' && q.rt && String(q.rt.text || '').trim(); };
@@ -1519,7 +1577,8 @@
       if (isRt(q)) { post.rt = { name: String(q.rt.name || '익명').slice(0, 30), handle: dHandle(q.rt.handle, 'someone'), text: String(q.rt.text).trim().slice(0, 400), likes: 800 + Math.floor(Math.random() * 60000) }; if (String(q.rt.ko || '').trim()) post.rt.ko = String(q.rt.ko).trim().slice(0, 400); }
       return post;
     });
-    await saveChat(function (d) { d.feed = d.feed || []; var have = {}; d.feed.forEach(function (x) { have[x.id] = 1; }); posts.forEach(function (x) { if (!have[x.id]) d.feed.push(x); }); d.feed = d.feed.slice(-150); }, '타임라인 새 글 (바로)');
+    var trends = dCleanTrends(j.trends);
+    await saveChat(function (d) { d.feed = d.feed || []; var have = {}; d.feed.forEach(function (x) { have[x.id] = 1; }); posts.forEach(function (x) { if (!have[x.id]) d.feed.push(x); }); d.feed = d.feed.slice(-150); if (trends.length) dTrendsApply(d, { trends: trends }); }, '타임라인 새 글 (바로)');
   }
   function stampAt(ms) { return stamp(new Date(ms)); }
   var D_DRAMA_P = 0.3, D_DRAMA_GAP_H = 20;     // 내 글에 팬들이 시비 거는 사건 (ai.py DRAMA_ 와 같음)
@@ -1530,7 +1589,7 @@
     "drama.notice_fans 는 그 공지에 달린 팬 반응 2~3개 (수군거림, 사과, 더 의심 등).\n" +
     "- 비계에는 drama.secret 글 하나: 그 팬들 때문에 열 받은 혼잣말. 비계는 너 혼자 쓰는 계정이라 거친 말, 가벼운 욕도 OK (예: 아 씨, 미친 거 아냐 정도). {u}이(가) 상처받았을까 걱정하는 마음이 묻어나도 좋아.\n" +
     "- {u}의 글에 다는 네 답글(replies)도 평소처럼 하나. 공계로 감싸 줄지, 비계로 따로 챙길지 네가 골라.\n";
-  var D_DRAMA_JSON = ',"drama":{"target":"...","fans":[{"name":"...","handle":"@...","text":"..."}],"notice":"...","notice_fans":[{"name":"...","handle":"@...","text":"..."}],"secret":"..."}';
+  var D_DRAMA_JSON = ',"drama":{"trend":"팬들 사이에 뜬 화제 키워드 (예: 세가 여친설)","target":"...","fans":[{"name":"...","handle":"@...","text":"..."}],"notice":"...","notice_fans":[{"name":"...","handle":"@...","text":"..."}],"secret":"..."}';
   function dDramaTarget(items) {
     var last = store.drama_at || '';
     if (last && Date.now() - Date.parse(last) < D_DRAMA_GAP_H * 36e5) return null;
@@ -1589,6 +1648,7 @@
     await saveChat(function (d) {
       if (dfans.length || dadd.length) {
         d.drama_at = at; d.feed = d.feed || [];
+        if (dr && String(dr.trend || '').trim()) dTrendsApply(d, { hot: { label: String(dr.trend).trim().slice(0, 40), kind: '🔥 지금 뜨는 중', about: '공계 팬들 사이에서 화제', hot: true, at: at } });
         var hv = {}; d.feed.forEach(function (x) { hv[x.id] = 1; }); dadd.forEach(function (x) { if (!hv[x.id]) d.feed.push(x); });
       }
       (d.feed || []).forEach(function (p) {
@@ -1605,6 +1665,54 @@
     }, '타임라인 답글 (바로)');
   }
   var D_FEED_BUSY = false;
+  // ---------------------------------------------------------------- 🔍 트렌드 (ai.py trends_apply · make_trend 와 같음)
+  function dCleanTrends(lst) {
+    return (lst || []).slice(0, 6).filter(function (t) { return t && String(t.label || '').trim(); }).map(function (t) {
+      return { label: String(t.label).trim().slice(0, 40), kind: String(t.kind || '실시간 트렌드').trim().slice(0, 30), about: String(t.about || '').trim().slice(0, 120) };
+    });
+  }
+  function dTrendsApply(d, o) {
+    var tr = d.trends || {}, items = tr.items || [], cut = new Date(Date.now() - 864e5).toISOString();
+    var hot = items.filter(function (t) { return t.hot && new Date(Date.parse(t.at || 0) || 0).toISOString() > cut; });
+    if (o.trends) items = o.trends.filter(function (t) { return !hot.some(function (h) { return h.label === t.label; }); });
+    if (o.hot) hot = [o.hot].concat(hot.filter(function (h) { return h.label !== o.hot.label; }));
+    if (o.trends || o.hot) d.trends = { at: stamp(), items: hot.concat(items).slice(0, 7) };
+    if (o.posts) {
+      var tp = d.trend_posts = d.trend_posts || {}; tp[o.posts.label] = { at: stamp(), posts: o.posts.posts };
+      Object.keys(tp).sort(function (a, b) { return (tp[a].at || '') < (tp[b].at || '') ? -1 : 1; }).slice(0, -12).forEach(function (k) { delete tp[k]; });
+      if (d.trend_req === o.posts.label) delete d.trend_req;
+    }
+  }
+  async function trendDirect(label) {
+    var u = cfg.user_name || '나', t = (((store.trends || {}).items) || []).filter(function (x) { return x.label === label; })[0] || { label: label, about: '' };
+    var p = '# 기억\n' + (((store.memory || {}).summary) || '(아직 없음)') + '\n\n# 지금까지 올라온 SNS 글\n' + dFeedDigest(8) + '\n\n' + dFeedRules() +
+      "\n# 할 일\n지금 SNS 트렌드 '" + t.label + "' (" + (t.about || '') + ')를 누르면 보이는, 이 얘기로 떠드는 사람들의 트윗 6~8개를 만들어 줘.\n' + dJosa(
+      '- 사람마다 닉네임·말투·입장을 다르게 (팬, 안티, 구경꾼, 정보통인 척하는 사람, 아무 말 하는 사람 등). handle 은 @로 시작하는 영어 아이디.\n' +
+      '- 그중 2~3개 트윗에는 replies 로 서로 말싸움하는 답글을 1~3개씩 (예: 반박 → 재반박 → 비꼬기). 유치하고 웃기게 싸워. 심한 욕·혐오·외모 비하·협박은 빼.\n' +
+      '- ' + u + '이(가) 진짜 누군지, 너와 무슨 사이인지는 아무도 확실히 몰라 (추측만). 너 자신(공계·비계)은 등장하지 마.\n- likes 는 0~수천.\n') +
+      '- JSON 으로만 답해: {"posts":[{"name":"...","handle":"@...","text":"...","likes":숫자,"replies":[{"name":"...","handle":"@...","text":"..."}]}]}';
+    var res = await geminiDirect(dSystem(), p, { max: 4096, timeout: 45000, hedge: 10000, json: true });
+    var j = dJSON(res.text);
+    var posts = (j.posts || []).filter(function (q) { return q && String(q.text || '').trim(); }).slice(0, 9).map(function (q) {
+      return { name: String(q.name || '익명').slice(0, 30), handle: dHandle(q.handle, 'user'), text: String(q.text).trim().slice(0, 300), likes: Math.max(0, q.likes | 0),
+        replies: (q.replies || []).filter(function (r) { return r && String(r.text || '').trim(); }).slice(0, 4).map(function (r) { return { name: String(r.name || '익명').slice(0, 30), handle: dHandle(r.handle, 'user'), text: String(r.text).trim().slice(0, 300) }; }) };
+    });
+    if (!posts.length) throw new Error('트윗이 없대요');
+    await saveChat(function (d) { dTrendsApply(d, { posts: { label: label, posts: posts } }); }, '트렌드 (바로)');
+  }
+  var TREND_BUSY = null;
+  async function openTrend(label, again) {
+    tlTrend = label; tlView = 'search'; renderFeed(); $('#tlBody').scrollTop = 0;
+    if (!again && ((store.trend_posts || {})[label])) return;
+    if (TREND_BUSY) return;
+    TREND_BUSY = label; renderFeed();
+    try {
+      if (directOn('feed')) { try { await trendDirect(label); return; } catch (e) { console.log('[트렌드 바로 실패 → GitHub]', e.message); } }
+      await saveChat(function (d) { d.trend_req = label; if (again && d.trend_posts) delete d.trend_posts[label]; }, '트렌드 요청');
+      var r = await requestAI('feed'); if (r !== 'success') toast('트렌드를 불러오지 못했어요', 3000);
+    } catch (e) { handleErr(e); }
+    finally { TREND_BUSY = null; renderFeed(); }
+  }
   async function feedDirect(kind) {                // kind: 'post' | 'reply'. 성공하면 true, 못 하면 false (→ GitHub)
     if (!directOn('feed') || D_FEED_BUSY) return false;
     D_FEED_BUSY = true; renderFeed(); updateBusy();

@@ -1072,7 +1072,8 @@ def make_feed_post(store, cfg, force_official=False):
                        f"그냥 알티면 text 를 비우고, 한마디 얹는 인용이면 text 에 짧게 (예: 이거 딱 그녀석 얘기네).\n"
                        f"- 비계는 {u}하고만 노는 계정이라 다른 사람 반응은 없어 (likes 는 0).\n"
                        f"- 비계 글: 꾸밈없는 혼잣말, 짧게. 위에서 정한 주제로. {u}이(가) 볼 걸 알고 쓰는 듯한 느낌이 가끔 나도 좋아. 혼자 쓰는 계정이라 가끔(다섯 번에 한 번쯤) 거친 말이나 가벼운 욕(아 씨, 젠장 정도)이 섞여도 돼. likes 는 0~3, fans 는 빈칸.\n"
-                       "- JSON 으로만 답해: {\"posts\":[{\"account\":\"official 또는 secret\",\"text\":\"...\",\"likes\":숫자,\"fans\":[{\"name\":\"...\",\"handle\":\"@...\",\"text\":\"...\",\"reply\":\"\"}],\"ko\":\"\",\"rt\":{\"name\":\"\",\"handle\":\"\",\"text\":\"\",\"ko\":\"\"}}]} (rt 는 알티할 때만 채우고, 아니면 빈칸. ko 는 독일어로 썼을 때만 한국어 번역, 아니면 빈칸)"))
+                       "- trends: 지금 네 세계관 속 SNS 실시간 트렌드 4~5개. 1~2개는 네 공계 글·팬 반응·요즘 소문과 엮인 것 (예: 공계 해시태그, '세가 반말', '세가 요즘 달라짐' 같은 팬들 화제), 나머지는 네 세계관의 다른 소식·유행·동네 일. label 은 짧게 (해시태그 가능), kind 는 '실시간 트렌드' / '트렌드 중' / '(분야) · 트렌드' 같은 작은 표시, about 은 무슨 얘긴지 한 줄.\n"
+                       "- JSON 으로만 답해: {\"trends\":[{\"label\":\"...\",\"kind\":\"...\",\"about\":\"...\"}],\"posts\":[{\"account\":\"official 또는 secret\",\"text\":\"...\",\"likes\":숫자,\"fans\":[{\"name\":\"...\",\"handle\":\"@...\",\"text\":\"...\",\"reply\":\"\"}],\"ko\":\"\",\"rt\":{\"name\":\"\",\"handle\":\"\",\"text\":\"\",\"ko\":\"\"}}]} (rt 는 알티할 때만 채우고, 아니면 빈칸. ko 는 독일어로 썼을 때만 한국어 번역, 아니면 빈칸)"))
     res, model = gemini_json(cfg, prompt)
     if not res:
         return None
@@ -1110,7 +1111,70 @@ def make_feed_post(store, cfg, force_official=False):
     if not posts:
         return None
     print(f"[타임라인] 새 글 {len(posts)}개 (공계 {sum(p['by'] == 'official' for p in posts)})")
-    return {'feed_add': posts}
+    out = {'feed_add': posts}
+    tr = clean_trends(res.get('trends'))
+    if tr:
+        out['trends'] = tr
+    return out
+
+
+def clean_trends(lst):
+    out = []
+    for t in (lst or [])[:6]:
+        if isinstance(t, dict) and (t.get('label') or '').strip():
+            out.append({'label': clip(t['label'].strip(), 40), 'kind': clip((t.get('kind') or '실시간 트렌드').strip(), 30), 'about': clip((t.get('about') or '').strip(), 120)})
+    return out
+
+
+TREND_KEEP = 12
+
+
+def trends_apply(store, patch):
+    """트렌드 목록 바꾸기 (사건 트렌드는 맨 위에 하루 동안 남김) · 트렌드 속 팬 트윗 저장"""
+    tr = store.get('trends') or {}
+    items = tr.get('items') or []
+    hot = [t for t in items if t.get('hot') and t.get('at', '') > (now() - timedelta(hours=24)).isoformat()]
+    if patch.get('trends'):
+        items = [t for t in patch['trends'] if t['label'] not in {h['label'] for h in hot}]
+    if patch.get('trend_hot'):
+        hot = [patch['trend_hot']] + [h for h in hot if h['label'] != patch['trend_hot']['label']]
+    if patch.get('trends') or patch.get('trend_hot'):
+        store['trends'] = {'at': stamp(), 'items': (hot + items)[:7]}
+    if patch.get('trend_posts'):
+        tp = store.setdefault('trend_posts', {})
+        tp.update(patch['trend_posts'])
+        for k in sorted(tp, key=lambda k: tp[k].get('at', ''))[:-TREND_KEEP]:
+            del tp[k]
+        if store.get('trend_req') in patch['trend_posts']:
+            store.pop('trend_req', None)
+
+
+def make_trend(store, cfg, label):
+    """트렌드를 누르면 보이는 사람들 트윗 (팬끼리 싸움 포함)"""
+    u = C(cfg, 'user_name')
+    t = next((x for x in (store.get('trends') or {}).get('items') or [] if x['label'] == label), {'label': label, 'about': ''})
+    prompt = (f"# 기억\n{memory(store)}\n\n# 지금까지 올라온 SNS 글\n{feed_digest(store, cfg)}\n\n" + fix_josa(feed_rules(cfg)) +
+              f"\n# 할 일\n지금 SNS 트렌드 '{t['label']}' ({t.get('about', '')})를 누르면 보이는, 이 얘기로 떠드는 사람들의 트윗 6~8개를 만들어 줘.\n" +
+              fix_josa(f"- 사람마다 닉네임·말투·입장을 다르게 (팬, 안티, 구경꾼, 정보통인 척하는 사람, 아무 말 하는 사람 등). handle 은 @로 시작하는 영어 아이디.\n"
+                       f"- 그중 2~3개 트윗에는 replies 로 서로 말싸움하는 답글을 1~3개씩 (예: 반박 → 재반박 → 비꼬기). 유치하고 웃기게 싸워. 심한 욕·혐오·외모 비하·협박은 빼.\n"
+                       f"- {u}이(가) 진짜 누군지, 너와 무슨 사이인지는 아무도 확실히 몰라 (추측만). 너 자신(공계·비계)은 등장하지 마.\n"
+                       f"- likes 는 0~수천.\n"
+                       "- JSON 으로만 답해: {\"posts\":[{\"name\":\"...\",\"handle\":\"@...\",\"text\":\"...\",\"likes\":숫자,\"replies\":[{\"name\":\"...\",\"handle\":\"@...\",\"text\":\"...\"}]}]}"))
+    res, model = gemini_json(cfg, prompt)
+    if not res:
+        return None
+    hd = lambda h, d: '@' + (re.sub(r'[^0-9A-Za-z_.]', '', str(h or d)).lstrip('@') or d)[:24]
+    posts = []
+    for q in (res.get('posts') or [])[:9]:
+        if not (q.get('text') or '').strip():
+            continue
+        posts.append({'name': clip(q.get('name') or '익명', 30), 'handle': hd(q.get('handle'), 'user'), 'text': clip(q['text'].strip(), 300), 'likes': max(0, int(q.get('likes') or 0)),
+                      'replies': [{'name': clip(r.get('name') or '익명', 30), 'handle': hd(r.get('handle'), 'user'), 'text': clip(r['text'].strip(), 300)}
+                                  for r in (q.get('replies') or [])[:4] if isinstance(r, dict) and (r.get('text') or '').strip()]})
+    if not posts:
+        return None
+    print(f"[트렌드] 트윗 {len(posts)}개")
+    return {'trend_posts': {label: {'at': stamp(), 'posts': posts}}}
 
 
 def mention_of(t):
@@ -1143,7 +1207,7 @@ DRAMA_RULE = ("- 🔥 이번엔 사건이 있어: 공계 팬 몇 명이 (공계�
               "drama.notice_fans 는 그 공지에 달린 팬 반응 2~3개 (수군거림, 사과, 더 의심 등).\n"
               "- 비계에는 drama.secret 글 하나: 그 팬들 때문에 열 받은 혼잣말. 비계는 너 혼자 쓰는 계정이라 거친 말, 가벼운 욕도 OK (예: 아 씨, 미친 거 아냐 정도). {u}이(가) 상처받았을까 걱정하는 마음이 묻어나도 좋아.\n"
               "- {u}의 글에 다는 네 답글(replies)도 평소처럼 하나. 공계로 감싸 줄지, 비계로 따로 챙길지 네가 골라.\n")
-DRAMA_JSON = ',"drama":{"target":"...","fans":[{"name":"...","handle":"@...","text":"..."}],"notice":"...","notice_fans":[{"name":"...","handle":"@...","text":"..."}],"secret":"..."}'
+DRAMA_JSON = ',"drama":{"trend":"팬들 사이에 뜬 화제 키워드 (예: 세가 여친설)","target":"...","fans":[{"name":"...","handle":"@...","text":"..."}],"notice":"...","notice_fans":[{"name":"...","handle":"@...","text":"..."}],"secret":"..."}'
 
 
 def drama_target(store, items):
@@ -1226,6 +1290,9 @@ def make_feed_reply(store, cfg):
     if dfans or dadd:
         out['feed_reply']['drama'] = {'target': dt['id'], 'fans': dfans, 'at': at}
         out['feed_add'] = dadd
+        lbl = clip(((res.get('drama') or {}).get('trend') or '').strip(), 40)
+        if lbl:
+            out['trend_hot'] = {'label': lbl, 'kind': '🔥 지금 뜨는 중', 'about': '공계 팬들 사이에서 화제', 'hot': True, 'at': at}
     return out
 
 
@@ -1379,6 +1446,10 @@ def apply(store, patch):
                 p['like_told'] = True
     if patch.get('feed_add') or patch.get('feed_reply'):
         feed_apply(store, patch)
+    if patch.get('trends') or patch.get('trend_hot') or patch.get('trend_posts'):
+        trends_apply(store, patch)
+    if patch.get('trend_req_clear'):
+        store.pop('trend_req', None)
     if patch.get('mood'):
         store['mood'] = patch['mood']
     if patch.get('status'):
@@ -1464,7 +1535,11 @@ def main():
     elif a.mode == 'nudge':
         patch = make_nudge(store, cfg) or maybe_auto_feed(store, cfg)
     elif a.mode == 'feed':
-        patch = make_feed_reply(store, cfg) if feed_pending(store) else make_feed_post(store, cfg)
+        tq = store.get('trend_req')
+        if tq and tq not in (store.get('trend_posts') or {}):
+            patch = make_trend(store, cfg, tq) or {'trend_req_clear': True}     # 트렌드 눌러 둔 게 있으면 그것부터 (실패하면 요청만 지움)
+        else:
+            patch = make_feed_reply(store, cfg) if feed_pending(store) else make_feed_post(store, cfg)
     elif a.mode == 'feedpost':
         patch = make_feed_post(store, cfg, force_official=True)
     else:
