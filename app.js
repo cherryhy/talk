@@ -969,7 +969,7 @@
             '<div class="tl-tx">' + tlText(p.rt ? dCleanRt(p.text, p.rt) : p.text) + '</div>' + trPart(p.id, p.ko) +
             (p.rt ? '<div class="tl-quote"><div class="tl-nm">' + tlAv('fan', p.rt) + tlName('fan', p.rt) + '</div><div class="tl-tx">' + esc(p.rt.text) + '</div>' + trPart(p.id + ':rt', p.rt.ko) + '</div>' : '')) +
         (dp ? '<div class="tw-when">' + esc(twWhen(p.at)) + '</div>' : '') +
-        '<div class="tl-act"><button data-cm="1" aria-label="댓글">' + TW_ICON.reply + '<span>' + (cms.length || '') + '</span></button>' +
+        '<div class="tl-act"><button data-cm="1" aria-label="댓글">' + TW_ICON.reply + '<span>' + (cms.filter(function (c) { return !c.reply_to; }).length || '') + '</span></button>' +
         '<button class="tw-off" aria-hidden="true" tabindex="-1">' + TW_ICON.rt + '</button>' +
         '<button data-like="1" class="' + (p.liked_me ? 'on' : '') + '" aria-label="마음">' + (p.liked_me ? TW_ICON.heartOn : TW_ICON.heart) + '<span>' + (likes ? shortNum(likes) : '') + '</span></button>' +
         '<button class="tw-off" aria-hidden="true" tabindex="-1">' + TW_ICON.mark + '</button></div>' +
@@ -986,7 +986,10 @@
           h += '<div class="tw-row tw-c' + (c.by === 'mine' ? ' mine' : '') + '">' + col(tlAv(c.by, c), i < g.length - 1) +
             '<div class="tl-main"><div class="tl-nm">' + tlName(c.by, c) + (c.at ? '<span> · ' + esc(tlAgo(c.at)) + '</span>' : '') + '</div>' +
             '<div class="tl-tx">' + tlText(c.text) + '</div>' +
-            '<div class="tl-act sm">' + (c.by !== 'mine' ? '<button data-rep="' + esc(c.id) + '" aria-label="답글">' + TW_ICON.reply + '</button>' : '<button class="tw-off" aria-hidden="true" tabindex="-1">' + TW_ICON.reply + '</button>') +
+            '<div class="tl-act sm">' + (function () {     // 답글 수 = 이 답글에 바로 단 것만
+              var n = cms.filter(function (x) { return x.reply_to === c.id; }).length, sp = '<span>' + (n || '') + '</span>';
+              return c.by !== 'mine' ? '<button data-rep="' + esc(c.id) + '" aria-label="답글">' + TW_ICON.reply + sp + '</button>' : '<button class="tw-off" aria-hidden="true" tabindex="-1">' + TW_ICON.reply + sp + '</button>';
+            })() +
             '<button class="tw-off" aria-hidden="true" tabindex="-1">' + TW_ICON.rt + '</button>' +
             '<button class="tw-off' + (c.liked_ai ? ' on' : '') + '" aria-hidden="true" tabindex="-1">' + (c.liked_ai ? TW_ICON.heartOn : TW_ICON.heart) + '</button></div></div></div>';
         });
