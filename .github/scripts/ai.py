@@ -211,6 +211,36 @@ def think(cfg, kind):
 
 
 OOC = []
+STORE_REF = {}
+
+
+def rare_rule(cfg):
+    """아껴 쓸 말 (설정): 최근 10번 안에 썼으면 이번엔 금지, 아니면 '가끔만'"""
+    words = [w.strip() for w in (cfg.get('rare_words') or []) if str(w).strip()]
+    if not words:
+        return ''
+    st = STORE_REF.get('s') or {}
+    ats, texts = [], []
+    for r in reversed(st.get('chat') or []):
+        if r.get('from') == 'ai' and r.get('text'):
+            if r['at'] not in ats:
+                ats.append(r['at'])
+            if len(ats) > 10:
+                break
+            texts.append(r['text'])
+    for p in (st.get('feed') or [])[-10:]:
+        if p.get('by') in ('official', 'secret'):
+            texts.append(p.get('text') or '')
+        texts += [c.get('text') or '' for c in (p.get('comments') or [])[-4:] if c.get('by') in ('official', 'secret')]
+    blob = ' '.join(texts)
+    used = [w for w in words if re.sub(r'[아야]$', '', w) in blob]
+    out = []
+    if used:
+        out.append('- 이번에는 ' + ', '.join(f"'{w}'" for w in used) + ' (비슷한 말 포함) 절대 쓰지 마. 최근에 이미 썼어. 다른 호칭으로 부르거나 호칭 없이 말해.')
+    rest = [w for w in words if w not in used]
+    if rest:
+        out.append('- ' + ', '.join(f"'{w}'" for w in rest) + ' — 말버릇이지만 아껴 써. 열 번 말할 때 한 번 정도만.')
+    return fix_josa('아껴 쓰는 말\n' + '\n'.join(out))
 OOC_RE = re.compile(r'\*\s*OOC\s*[:：]\s*([\s\S]*?)\s*\*', re.I)
 
 PROMPT_PARTS = [('character', ''), ('user', '{user}에 대해'), ('examples', '말투 예시'), ('rules', '절대 규칙')]
@@ -240,6 +270,8 @@ def system_prompt(cfg):
     parts.append(names(cfg, '형식 규칙\n- 지금은 {ai}이(가) {user}와(과) 휴대폰 메신저로 대화하는 상황이야.\n'
                        '- 행동 묘사(*…*, (웃음) 같은 괄호)는 쓰지 말고, 실제로 보낼 말만 써.\n'
                        '- 아래 [대화] 안의 [시각] 표시는 참고용이야. 답에는 시각을 붙이지 마.'))
+    if rare_rule(cfg):
+        parts.append(rare_rule(cfg))
     if OOC:
         parts.append(names(cfg, '{user}의 지시 (OOC · 대화 밖에서 남긴 지시. 여기에 대답하거나 언급하지 말고, 모든 답에 그대로 따를 것. 서로 겹치면 나중 것 우선)\n')
                      + '\n'.join(f'- {t}' for t in OOC))
@@ -350,6 +382,7 @@ def load_store():
     s.setdefault('chat', [])
     s.setdefault('letters', {})
     s.setdefault('memory', {'summary': '', 'upto': ''})
+    STORE_REF['s'] = s
     OOC[:] = [m.strip() for r in s['chat'] if r.get('from') == 'me'
               for m in OOC_RE.findall(str(r.get('text') or '')) if m.strip()]
     view = []                       # AI 에게 보여 줄 땐 OOC 를 뺀 대화 (지시만 있던 메시지는 없는 걸로)

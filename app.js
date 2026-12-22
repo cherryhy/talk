@@ -1031,8 +1031,28 @@
     parts.push(dNames('형식 규칙\n- 지금은 {ai}이(가) {user}와(과) 휴대폰 메신저로 대화하는 상황이야.\n- 행동 묘사(*…*, (웃음) 같은 괄호)는 쓰지 말고, 실제로 보낼 말만 써.\n- 아래 [대화] 안의 [시각] 표시는 참고용이야. 답에는 시각을 붙이지 마.'));
     var ooc = [];
     store.chat.forEach(function (r) { if (r.from === 'me') String(r.text || '').replace(D_OOC, function (_, m) { if (m.trim()) ooc.push(m.trim()); return ''; }); });
+    var rr = dRareRule(); if (rr) parts.push(rr);
     if (ooc.length) parts.push(dNames('{user}의 지시 (OOC · 대화 밖에서 남긴 지시. 여기에 대답하거나 언급하지 말고, 모든 답에 그대로 따를 것. 서로 겹치면 나중 것 우선)\n') + ooc.map(function (t) { return '- ' + t; }).join('\n'));
     return parts.join('\n\n');
+  }
+  function dRareRule() {      // 아껴 쓸 말 (ai.py rare_rule 과 같음)
+    var words = (cfg.rare_words || []).map(function (w) { return String(w || '').trim(); }).filter(Boolean);
+    if (!words.length) return '';
+    var ats = [], texts = [];
+    for (var i = store.chat.length - 1; i >= 0; i--) {
+      var r = store.chat[i]; if (r.from !== 'ai' || !r.text) continue;
+      if (ats.indexOf(r.at) < 0) ats.push(r.at);
+      if (ats.length > 10) break;
+      texts.push(r.text);
+    }
+    (store.feed || []).slice(-10).forEach(function (p) {
+      if (p.by === 'official' || p.by === 'secret') texts.push(p.text || '');
+      (p.comments || []).slice(-4).forEach(function (c) { if (c.by === 'official' || c.by === 'secret') texts.push(c.text || ''); });
+    });
+    var blob = texts.join(' '), used = words.filter(function (w) { return blob.indexOf(w.replace(/[아야]$/, '')) >= 0; }), rest = words.filter(function (w) { return used.indexOf(w) < 0; }), out = [];
+    if (used.length) out.push('- 이번에는 ' + used.map(function (w) { return "'" + w + "'"; }).join(', ') + ' (비슷한 말 포함) 절대 쓰지 마. 최근에 이미 썼어. 다른 호칭으로 부르거나 호칭 없이 말해.');
+    if (rest.length) out.push('- ' + rest.map(function (w) { return "'" + w + "'"; }).join(', ') + ' — 말버릇이지만 아껴 써. 열 번 말할 때 한 번 정도만.');
+    return dJosa('아껴 쓰는 말\n' + out.join('\n'));
   }
   function dView() {
     return store.chat.map(function (r) {
@@ -1886,7 +1906,7 @@
   function setPath(o, p, v) { var ks = p.split('.'), last = ks.pop(); ks.forEach(function (k) { if (typeof o[k] !== 'object' || o[k] === null) o[k] = {}; o = o[k]; }); o[last] = v; }
   var FIELDS = ['ai_name', 'user_name', 'timezone', 'ai_photo', 'prompt.character', 'prompt.user', 'prompt.examples', 'prompt.rules', 'prompt.chat', 'prompt.letter', 'prompt.reply', 'prompt.photo',
     'direct_keys', 'models.main', 'models.light', 'think.chat', 'think.letter', 'temperature', 'max_bubbles', 'one_sentence', 'max_chat_replies_per_day', 'max_letter_replies',
-    'memory_every', 'memory_chars', 'history', 'history_days', 'nudge_on', 'nudge_hours', 'nudge_per_day', 'push_replies', 'react_on', 'sticker_on', 'anniv_start', 'bday_user', 'bday_ai', 'memo_on', 'gacha_ai_on', 'mood_on', 'status_on', 'photo_diary_on', 'call_on', 'feed_on', 'feed_push', 'direct_on'];
+    'memory_every', 'memory_chars', 'history', 'history_days', 'nudge_on', 'nudge_hours', 'nudge_per_day', 'push_replies', 'react_on', 'sticker_on', 'anniv_start', 'bday_user', 'bday_ai', 'memo_on', 'gacha_ai_on', 'mood_on', 'status_on', 'photo_diary_on', 'call_on', 'feed_on', 'feed_push', 'direct_on', 'rare_words'];
   function changed() { return FIELDS.filter(function (p) { return JSON.stringify(getPath(draft, p)) !== JSON.stringify(getPath(orig, p)); }); }
   function settingsDirty() { return !!(orig && draft && changed().length); }
   function markDirty() { $('#saveBar').classList.toggle('hide', !settingsDirty()); }
@@ -1951,6 +1971,7 @@
       '<label class="toggle"><span>캐릭터도 가끔 가챠 뽑기 (자랑하거나 선물)</span><input type="checkbox" class="sw" data-p="gacha_ai_on"' + (draft.gacha_ai_on ? ' checked' : '') + '></label>' +
       '<label class="toggle"><span>캐릭터가 가끔 이모티콘 보내기</span><input type="checkbox" class="sw" data-p="sticker_on"' + (draft.sticker_on ? ' checked' : '') + '></label>' +
       '<label class="toggle"><span>캐릭터가 가끔 내 메시지에 이모지 반응</span><input type="checkbox" class="sw" data-p="react_on"' + (draft.react_on ? ' checked' : '') + '></label>' +
+      '<div class="field"><label>아껴 쓸 말 (말버릇)</label><textarea data-p="rare_words" data-lines="1" placeholder="예: 멍청아 (한 줄에 하나)">' + esc((draft.rare_words || []).join('\n')) + '</textarea><p class="hint">최근 10번 안에 썼으면 그다음엔 안 쓰게 해요. 열 번에 한 번쯤만 나와요.</p></div>' +
       '<label class="toggle"><span>말풍선 하나에 한 문장씩 끊기</span><input type="checkbox" class="sw" data-p="one_sentence"' + (draft.one_sentence ? ' checked' : '') + '></label>' +
       '<div class="two">' + txt('max_chat_replies_per_day', '하루 답장 한도', '', 'number') + txt('max_letter_replies', '편지 답글 한도', '', 'number') + '</div>' +
       '<div class="two">' + txt('memory_every', '기억 정리 주기', '메시지 N개마다', 'number') + txt('memory_chars', '기억 길이', '글자 수', 'number') + '</div>' +
