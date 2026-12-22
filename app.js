@@ -680,6 +680,7 @@
   function collapseCalls(rows) {
     var out = [], seen = {};
     rows.forEach(function (r) {
+      if (r.from === 'ai' && !r.call && !r.incall && !r.card && ECHO_RE.test(String(r.text || '').trim())) return;   // 예전에 잘못 나간 설명 줄은 숨김
       var rm = r.from === 'ai' && !r.call && REACT_TXT.exec(r.text || '');
       if (rm) {
         for (var k = out.length - 1; k >= 0; k--) if (out[k].from === 'me') { if (!out[k].react_ai) out[k] = Object.assign({}, out[k], { react_ai: rm[1] }); break; }
@@ -1050,7 +1051,7 @@
       else if (r.call === 'start') t += '(전화를 걺 — 통화 시작)';
       else if (r.call === 'end') t += '(전화를 끊음 — 통화 끝)';
       else if (r.incall) t += (r.sfx ? '[통화 너머 소리] ' : '[통화 중 말] ') + r.text;
-      else if (c && r.from === 'ai') t += c.miss ? '(가챠를 뽑았는데 꽝이 나옴)' : '(가챠를 뽑았는데 \'' + (c.name || '') + '\'이(가) 나옴)';
+      else if (c && r.from === 'ai') t += c.miss ? '(가챠를 뽑았는데 꽝이 나옴)' : c.handed ? dJosa('(갖고 있던 ' + (c.e || '') + " '" + (c.name || '') + "'을(를) 달라고 해서 줌)") : dJosa('(가챠를 뽑았는데 [' + (c.r || '') + '] ' + (c.e || '') + " '" + (c.name || '') + "'이(가) 나옴 → " + (c.gift ? '선물로 줌' : '자기가 가짐') + ')');
       else if (c) t += '(가챠에서 뽑은 \'' + (c.name || '') + '\'을(를) 보여 줌) ' + (r.text || '');
       else t += r.text;
       var e = r.from === 'me' ? r.react_ai : r.react_me;
@@ -1244,10 +1245,12 @@
       return t;
     }).filter(function (x) { return x !== null; }).join('\n').trim();
   }
+  // 대화 기록 속 설명 줄 '(가챠를 뽑았는데 …)' 같은 걸 모델이 따라 쓴 말풍선은 버림
+  var ECHO_RE = /^\(\s*(가챠|이모티콘|전화를|음성 메시지|사진을 보냄|갖고 있던)[^()]*\)$/;
   function dBubbles(text) {
     var limit = +dC('max_bubbles', 4), name = aiName().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     text = dClean(text).replace(D_PHOTO, function (_, d) { return '\n(사진: ' + d.trim() + ')\n'; });
-    var parts = text.split(/\n+/).map(function (p) { return p.trim().replace(new RegExp('^' + name + '\\s*[:：]\\s*'), '').trim().replace(/^["“”]+|["“”]+$/g, '').trim(); }).filter(Boolean);
+    var parts = text.split(/\n+/).map(function (p) { return p.trim().replace(new RegExp('^' + name + '\\s*[:：]\\s*'), '').trim().replace(/^["“”]+|["“”]+$/g, '').trim(); }).filter(function (p) { return p && !ECHO_RE.test(p); });
     var solo = function (x) { return /^\(\s*사진\s*[:：][^()]+\)$/.test(x) || new RegExp('^' + D_STK.source + '$').test(x); };
     if (cfg.one_sentence) {
       var out = []; parts.forEach(function (p) { out = out.concat(solo(p) ? [p] : p.split(/(?<=[.!?…~])\s+(?=\S)/).map(function (x) { return x.trim(); }).filter(Boolean)); }); parts = out;

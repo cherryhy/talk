@@ -564,6 +564,9 @@ def clean(text):
     return '\n'.join(lines).strip()
 
 
+ECHO = re.compile(r'\(\s*(?:가챠|이모티콘|전화를|음성 메시지|사진을 보냄|갖고 있던)[^()]*\)')
+
+
 def bubbles(cfg, text):
     limit = int(C(cfg, 'max_bubbles'))
     name = re.escape(C(cfg, 'ai_name'))
@@ -571,7 +574,7 @@ def bubbles(cfg, text):
     parts = []
     for p in re.split(r'\n+', text):
         p = re.sub(rf'^{name}\s*[:：]\s*', '', p.strip()).strip().strip('"“”').strip()
-        if p:
+        if p and not ECHO.fullmatch(p):     # 대화 기록 속 설명 줄을 따라 쓴 건 버림
             parts.append(p)
     if C(cfg, 'one_sentence'):      # 말풍선 하나에 한 문장
         out = []
