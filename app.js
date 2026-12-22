@@ -927,11 +927,11 @@
       var cms = p.comments || [], open = tlOpen === p.id || cms.length <= 6;
       var shown = open ? cms : cms.slice(0, 3);
       var likes = (p.by === 'secret' ? 0 : (p.likes || 0)) + (p.liked_me ? 1 : 0) + (p.liked_ai ? 1 : 0);      // 비계는 하트랑만: 남의 마음은 없음
-      var plainRt = p.rt && !p.text;
+      var plainRt = p.rt && !dCleanRt(p.text, p.rt);
       h += '<article class="tl-post' + (p.rt ? ' has-rt' : '') + '" data-pid="' + esc(p.id) + '">' +
         (plainRt ? '<div class="tl-rtby">🔁 ' + esc(acc(p.by).name) + '님이 재게시함</div>' + tlAv('fan', p.rt) + '<div class="tl-main"><div class="tl-nm">' + tlName('fan', p.rt) + '<span> · ' + esc(tlAgo(p.at)) + '</span></div><div class="tl-tx">' + esc(p.rt.text) + '</div>'
           : tlAv(p.by) + '<div class="tl-main"><div class="tl-nm">' + tlName(p.by) + '<span> · ' + esc(tlAgo(p.at)) + '</span></div>' +
-            '<div class="tl-tx">' + tlText(p.text) + '</div>' +
+            '<div class="tl-tx">' + tlText(p.rt ? dCleanRt(p.text, p.rt) : p.text) + '</div>' +
             (p.rt ? '<div class="tl-quote"><div class="tl-nm">' + tlAv('fan', p.rt) + tlName('fan', p.rt) + '</div><div class="tl-tx">' + esc(p.rt.text) + '</div></div>' : '')) +
         '<div class="tl-act"><button data-cm="1">💬 ' + (cms.length || '') + '</button><button data-like="1" class="' + (p.liked_me ? 'on' : '') + '">' + (p.liked_me ? '♥' : '♡') + ' ' + (likes ? shortNum(likes) : '') + '</button>' +
         (p.liked_ai && p.by === 'mine' ? '<span class="tl-liked">' + esc(aiName()) + iga(aiName()) + ' 좋아해요</span>' : '') + '</div>';
@@ -1403,17 +1403,29 @@
   function dJSON(text) { var m = /\{[\s\S]*\}/.exec(text || ''); try { return JSON.parse(m ? m[0] : text); } catch (e) { throw new Error('결과를 읽지 못했어요'); } }
   function dHandle(h, d) { return '@' + String(h || d).replace(/[^0-9A-Za-z_.]/g, '').slice(0, 24).replace(/^@/, ''); }
   function dHead() { var day = stamp().slice(0, 10); return dJosa('지금은 ' + dDateLabel(day) + ' ' + stamp().slice(11, 16) + dTodayNote(day) + '.\n\n'); }
+  var D_TOPIC_OFF = ['업무 공지나 안내', '오늘 일정이나 짧은 근황', '계절·날씨 인사', '팬들한테 짧은 감사', '동료나 현장 이야기', '주의 당부 (안전·건강)', '일하다 찍은 사진에 붙일 한 줄', '작은 성과나 끝낸 일 보고'];
+  var D_TOPIC_SEC = ['오늘 먹은 것이나 먹고 싶은 것', '잠이 안 오는 밤', '날씨나 계절', '일하다 본 사소한 장면', '{u}이(가) 했던 말이 갑자기 떠오름', '{u}한테 사 주고 싶은 것', '혼자 하는 다짐', '피곤함이나 몸 상태', '어릴 적 기억 한 조각', '간밤에 꾼 꿈', '{u}이(가) 보고 싶음', '팬 말고 다른 사소한 짜증', '혼자 웃긴 일', '{u} 몰래 준비하는 것 (힌트만)', '{u}의 버릇이나 귀여운 점', '조용히 듣는 노래 분위기 (가사 인용 없이)'];
+  function dFeedVariety() {     // 글이 매번 비슷해지지 않게 (ai.py feed_variety 와 같음)
+    var u = cfg.user_name || '나', pick = function (a) { return a[Math.floor(Math.random() * a.length)]; };
+    var recent = (store.feed || []).filter(function (p) { return (p.by === 'official' || p.by === 'secret') && String(p.text || '').trim(); }).slice(-8);
+    var s1 = pick(D_TOPIC_SEC), s2 = pick(D_TOPIC_SEC.filter(function (x) { return x !== s1; }));
+    var out = "- 이번 글 주제: 공계는 '" + pick(D_TOPIC_OFF) + "', 비계는 '" + s1 + "' (두 개면 하나는 '" + s2 + "'). 주제에 맞춰서 새로 써.\n";
+    if (recent.length) out += '- 아래는 최근에 네가 쓴 글이야. 주제·첫마디·문장 구조·단어(예: 귀찮다, 짜증, 그 녀석)가 이것들과 겹치면 안 돼. 완전히 다른 결로:\n' +
+      recent.map(function (p) { return '    (' + (p.by === 'official' ? '공계' : '비계') + ') ' + String(p.text).slice(0, 80); }).join('\n') + '\n';
+    return dJosa(dNames(out.replace(/\{u\}/g, u)));
+  }
+  function dCleanRt(t, rt) { t = String(t || '').trim(); return /^(알티|RT|리트윗)\s*[—\-:]/i.test(t) || (rt && t && String(rt.text || '').indexOf(t) >= 0) ? '' : t; }
   async function feedPostDirect() {
     var u = cfg.user_name || '나', feed = store.feed || [];
     var p = dHead() + '# 기억\n' + (((store.memory || {}).summary) || '(아직 없음)') + '\n\n# 최근 ' + u + '와의 대화\n' + dHistory() + '\n\n# 지금까지 올라온 SNS 글\n' + dFeedDigest(8) + '\n\n' + dFeedRules() +
-      '\n# 할 일\n지금 SNS에 새로 올릴 글을 정해 줘: 공계 1개, 비계 1~2개.\n' + dJosa(
+      '\n# 할 일\n지금 SNS에 새로 올릴 글을 정해 줘: 공계 1개, 비계 1~2개.\n' + dFeedVariety() + dJosa(
       '- 요즘 ' + u + '와 나눈 대화와 네 일상, 감정이 자연스럽게 묻어나게. 이미 올린 글과 겹치지 않게. 한 글은 200자 안쪽.\n' +
       '- 공계 글: ' + u + '와의 관계는 절대 드러내지 마. likes 는 팬이 많은 계정답게 수천~수만.\n' +
       '- 공계 글에는 팬·시민·동료가 단 댓글 fans 를 3~5개. 사람마다 말투를 다르게, name 은 그럴듯한 닉네임, handle 은 @로 시작하는 영어 아이디. 그중 1~2개는 너한테 대놓고 추파를 던지는 댓글(외모 칭찬, 밥 먹자, 연락처 등). 다른 팬은 \'요즘 달라졌다\', \'진심인 여자 생긴 듯\' 하고 수군거려도 좋아.\n' +
-      '- 추파 댓글에는 네가 공계로 짧고 딱딱하게 선을 긋는 답글 reply 를 달아 (예: 이제 그런 거 안 합니다.). 답글 안 다는 댓글은 reply 를 빈칸으로.\n' +
+      '- 추파 댓글에는 네가 공계로 짧고 딱딱하게 선을 긋는 답글 reply 를 달아. 매번 다른 말로, 최근 답글이랑 겹치지 않게. 답글 안 다는 댓글은 reply 를 빈칸으로.\n' +
       '- 비계에서는 가끔(세 번에 한 번쯤) 다른 사람 글을 알티(재게시)해. 마음에 와닿는 문장, 사랑이나 그리움에 관한 짧고 좋은 글, 위로가 되는 말 같은 것. 글쓴이는 지어낸 계정(rt.name, rt.handle)이고 문장도 네가 새로 지어내. 실제 사람·책·노래 가사는 인용하지 마. 그냥 알티면 text 를 비우고, 한마디 얹는 인용이면 text 에 짧게 (예: 이거 딱 그녀석 얘기네).\n' +
       '- 비계는 ' + u + '하고만 노는 계정이라 다른 사람 반응은 없어 (likes 는 0).\n' +
-      '- 비계 글: 꾸밈없는 혼잣말, 짧게. 공계 팬 댓글 때문에 짜증 난 마음, ' + u + ' 생각, 오늘 있었던 일. ' + u + '이(가) 볼 걸 알고 쓰는 듯한 느낌이 가끔 나도 좋아 (예: 아 짜증나네. 그녀석도 볼 텐데.). fans 는 빈칸.\n') +
+      '- 비계 글: 꾸밈없는 혼잣말, 짧게. 위에서 정한 주제로. 공계 팬 얘기는 아주 가끔만 (열 번에 한 번). ' + u + '이(가) 볼 걸 알고 쓰는 듯한 느낌이 가끔 나도 좋아. fans 는 빈칸.\n') +
       '- JSON 으로만 답해: {"posts":[{"account":"official 또는 secret","text":"...","likes":숫자,"fans":[{"name":"...","handle":"@...","text":"...","reply":""}],"rt":{"name":"","handle":"","text":""}}]} (rt 는 알티할 때만 채우고, 아니면 빈칸)';
     var res = await geminiDirect(dSystem(), p, { max: 4096, timeout: 45000, hedge: 10000, json: true });
     var j = dJSON(res.text), base = Date.now();
@@ -1428,7 +1440,7 @@
         cm.push({ id: cid, by: 'fan', name: String(f.name || '익명').slice(0, 30), handle: dHandle(f.handle, 'user'), text: String(f.text).slice(0, 300), at: fat });
         if (String(f.reply || '').trim()) cm.push({ id: uid('f'), by: 'official', text: String(f.reply).trim().slice(0, 300), at: fat, reply_to: cid });
       });
-      var post = { id: uid('p'), by: q.account, text: String(q.text || '').trim().slice(0, 600), at: at, likes: q.account === 'official' ? Math.max(0, q.likes | 0) : 0, comments: cm, model: res.model, direct: true };
+      var post = { id: uid('p'), by: q.account, text: (isRt(q) ? dCleanRt(q.text, q.rt) : String(q.text || '').trim()).slice(0, 600), at: at, likes: q.account === 'official' ? Math.max(0, q.likes | 0) : 0, comments: cm, model: res.model, direct: true };
       if (isRt(q)) post.rt = { name: String(q.rt.name || '익명').slice(0, 30), handle: dHandle(q.rt.handle, 'someone'), text: String(q.rt.text).trim().slice(0, 400), likes: 800 + Math.floor(Math.random() * 60000) };
       return post;
     });

@@ -980,6 +980,31 @@ def feed_rules(cfg):
             f"- 팬들: {(TL or {}).get('fans', '팬들은 요즘 네게 진심인 여자가 생긴 것 같다고 눈치챈 정도. 누군지는 몰라.')}\n")
 
 
+FEED_TOPIC_OFF = ['업무 공지나 안내', '오늘 일정이나 짧은 근황', '계절·날씨 인사', '팬들한테 짧은 감사', '동료나 현장 이야기', '주의 당부 (안전·건강)', '일하다 찍은 사진에 붙일 한 줄', '작은 성과나 끝낸 일 보고']
+FEED_TOPIC_SEC = ['오늘 먹은 것이나 먹고 싶은 것', '잠이 안 오는 밤', '날씨나 계절', '일하다 본 사소한 장면', '{u}이(가) 했던 말이 갑자기 떠오름', '{u}한테 사 주고 싶은 것', '혼자 하는 다짐', '피곤함이나 몸 상태', '어릴 적 기억 한 조각', '간밤에 꾼 꿈', '{u}이(가) 보고 싶음', '팬 말고 다른 사소한 짜증', '혼자 웃긴 일', '{u} 몰래 준비하는 것 (힌트만)', '{u}의 버릇이나 귀여운 점', '조용히 듣는 노래 분위기 (가사 인용 없이)']
+
+
+def feed_variety(store, cfg, with_off):
+    """글이 매번 비슷해지지 않게: 이번 주제를 미리 뽑고, 최근 글과 겹치지 말라고"""
+    u = C(cfg, 'user_name')
+    feed = store.get('feed') or []
+    recent = [p for p in feed if p['by'] in ('official', 'secret') and (p.get('text') or '').strip()][-8:]
+    sec = random.sample(FEED_TOPIC_SEC, 2)
+    out = '- 이번 글 주제: ' + (f"공계는 '{random.choice(FEED_TOPIC_OFF)}', " if with_off else '') + f"비계는 '{sec[0]}' (두 개면 하나는 '{sec[1]}'). 주제에 맞춰서 새로 써.\n"
+    if recent:
+        out += '- 아래는 최근에 네가 쓴 글이야. 주제·첫마디·문장 구조·단어(예: 귀찮다, 짜증, 그 녀석)가 이것들과 겹치면 안 돼. 완전히 다른 결로:\n' + \
+            '\n'.join(f"    ({'공계' if p['by'] == 'official' else '비계'}) {clip(p['text'], 80)}" for p in recent) + '\n'
+    return names(cfg, fix_josa(out.replace('{u}', u)))
+
+
+def clean_rt_text(t, rt):
+    """알티 한마디에 '알티 — @아이디: 원문'을 그대로 쓴 건 지움"""
+    t = (t or '').strip()
+    if re.match(r'^(알티|RT|리트윗)\s*[—\-:]', t, re.I) or (rt and t and t in (rt.get('text') or '')):
+        return ''
+    return t
+
+
 def make_feed_post(store, cfg, force_official=False):
     u = C(cfg, 'user_name')
     feed = store.get('feed') or []
@@ -991,16 +1016,17 @@ def make_feed_post(store, cfg, force_official=False):
               fix_josa(feed_rules(cfg)) +
               "\n# 할 일\n" +
               ("지금 SNS에 새로 올릴 글을 정해 줘: 공계 1개, 비계 1~2개.\n" if with_off else "지금 비계에만 새로 올릴 글 1~2개를 정해 줘 (공계 글은 만들지 마).\n") +
+              feed_variety(store, cfg, with_off) +
               fix_josa(f"- 요즘 {u}와 나눈 대화와 네 일상, 감정이 자연스럽게 묻어나게. 이미 올린 글과 겹치지 않게. 한 글은 200자 안쪽.\n"
                        f"- 공계 글: {u}와의 관계는 절대 드러내지 마. likes 는 팬이 많은 계정답게 수천~수만.\n"
                        f"- 공계 글에는 팬·시민·동료가 단 댓글 fans 를 3~5개. 사람마다 말투를 다르게, name 은 그럴듯한 닉네임, handle 은 @로 시작하는 영어 아이디. "
                        f"그중 1~2개는 너한테 대놓고 추파를 던지는 댓글(외모 칭찬, 밥 먹자, 연락처 등). 다른 팬은 '요즘 달라졌다', '진심인 여자 생긴 듯' 하고 수군거려도 좋아.\n"
-                       f"- 추파 댓글에는 네가 공계로 짧고 딱딱하게 선을 긋는 답글 reply 를 달아 (예: 이제 그런 거 안 합니다.). 답글 안 다는 댓글은 reply 를 빈칸으로.\n"
+                       f"- 추파 댓글에는 네가 공계로 짧고 딱딱하게 선을 긋는 답글 reply 를 달아. 매번 다른 말로, 최근 답글이랑 겹치지 않게. 답글 안 다는 댓글은 reply 를 빈칸으로.\n"
                        f"- 비계에서는 가끔(세 번에 한 번쯤) 다른 사람 글을 알티(재게시)해. 마음에 와닿는 문장, 사랑이나 그리움에 관한 짧고 좋은 글, 위로가 되는 말 같은 것. "
                        f"글쓴이는 지어낸 계정(rt.name, rt.handle)이고 문장도 네가 새로 지어내. 실제 사람·책·노래 가사는 인용하지 마. "
                        f"그냥 알티면 text 를 비우고, 한마디 얹는 인용이면 text 에 짧게 (예: 이거 딱 그녀석 얘기네).\n"
                        f"- 비계는 {u}하고만 노는 계정이라 다른 사람 반응은 없어 (likes 는 0).\n"
-                       f"- 비계 글: 꾸밈없는 혼잣말, 짧게. 공계 팬 댓글 때문에 짜증 난 마음, {u} 생각, 오늘 있었던 일. {u}이(가) 볼 걸 알고 쓰는 듯한 느낌이 가끔 나도 좋아 (예: 아 짜증나네. 그녀석도 볼 텐데.). likes 는 0~3, fans 는 빈칸.\n"
+                       f"- 비계 글: 꾸밈없는 혼잣말, 짧게. 위에서 정한 주제로. 공계 팬 얘기는 아주 가끔만 (열 번에 한 번). {u}이(가) 볼 걸 알고 쓰는 듯한 느낌이 가끔 나도 좋아. likes 는 0~3, fans 는 빈칸.\n"
                        "- JSON 으로만 답해: {\"posts\":[{\"account\":\"official 또는 secret\",\"text\":\"...\",\"likes\":숫자,\"fans\":[{\"name\":\"...\",\"handle\":\"@...\",\"text\":\"...\",\"reply\":\"\"}],\"rt\":{\"name\":\"\",\"handle\":\"\",\"text\":\"\"}}]} (rt 는 알티할 때만 채우고, 아니면 빈칸)"))
     res, model = gemini_json(cfg, prompt)
     if not res:
@@ -1025,7 +1051,7 @@ def make_feed_post(store, cfg, force_official=False):
                            'text': clip(f['text'], 300), 'at': fat})
                 if (f.get('reply') or '').strip():
                     cm.append({'id': new_id('f'), 'by': 'official', 'text': clip(f['reply'].strip(), 300), 'at': fat, 'reply_to': cid})
-        post = {'id': new_id('p'), 'by': p['account'], 'text': clip((p.get('text') or '').strip(), 600), 'at': at,
+        post = {'id': new_id('p'), 'by': p['account'], 'text': clip(clean_rt_text(p.get('text'), p.get('rt')) if _rt(p) else (p.get('text') or '').strip(), 600), 'at': at,
                 'likes': max(0, int(p.get('likes') or 0)) if p['account'] == 'official' else 0, 'comments': cm, 'model': model}
         if _rt(p):
             r = p['rt']
