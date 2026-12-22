@@ -1404,11 +1404,13 @@
   function dHandle(h, d) { return '@' + String(h || d).replace(/[^0-9A-Za-z_.]/g, '').slice(0, 24).replace(/^@/, ''); }
   function dHead() { var day = stamp().slice(0, 10); return dJosa('지금은 ' + dDateLabel(day) + ' ' + stamp().slice(11, 16) + dTodayNote(day) + '.\n\n'); }
   var D_TOPIC_OFF = ['업무 공지나 안내', '오늘 일정이나 짧은 근황', '계절·날씨 인사', '팬들한테 짧은 감사', '동료나 현장 이야기', '주의 당부 (안전·건강)', '일하다 찍은 사진에 붙일 한 줄', '작은 성과나 끝낸 일 보고'];
+  var D_TOPIC_FAN = ['추파 댓글 읽다가 피곤해짐', '모르는 사람이 사진 찍어 올린 게 싫음', '사생활 캐묻는 댓글', "'진심인 여자 생겼다'는 수군거림이 거슬리는데 내심 싫지만은 않음", '알림이 너무 많이 와서 폰 던지고 싶음', '받은 선물이나 편지 처리 곤란', '길에서 알아보고 말 거는 사람', '팬들이 {u}을(를) 알아챌까 봐 신경 쓰임', '공계 관리하라는 잔소리', '동료가 팬 댓글 보여 주면서 놀림', '팬들이 멋대로 지어낸 소문', '이상하게 잘생기게 그린 팬아트', '공계에선 웃는 척해야 하는 게 지침', '{u}이(가) 팬 댓글 보고 질투할까 봐 / 질투하면 귀엽겠다'];
   var D_TOPIC_SEC = ['오늘 먹은 것이나 먹고 싶은 것', '잠이 안 오는 밤', '날씨나 계절', '일하다 본 사소한 장면', '{u}이(가) 했던 말이 갑자기 떠오름', '{u}한테 사 주고 싶은 것', '혼자 하는 다짐', '피곤함이나 몸 상태', '어릴 적 기억 한 조각', '간밤에 꾼 꿈', '{u}이(가) 보고 싶음', '팬 말고 다른 사소한 짜증', '혼자 웃긴 일', '{u} 몰래 준비하는 것 (힌트만)', '{u}의 버릇이나 귀여운 점', '조용히 듣는 노래 분위기 (가사 인용 없이)'];
   function dFeedVariety() {     // 글이 매번 비슷해지지 않게 (ai.py feed_variety 와 같음)
     var u = cfg.user_name || '나', pick = function (a) { return a[Math.floor(Math.random() * a.length)]; };
     var recent = (store.feed || []).filter(function (p) { return (p.by === 'official' || p.by === 'secret') && String(p.text || '').trim(); }).slice(-8);
     var s1 = pick(D_TOPIC_SEC), s2 = pick(D_TOPIC_SEC.filter(function (x) { return x !== s1; }));
+    if (Math.random() < 0.35) s1 = '공계 팬 때문에 피곤한 마음 — 이번엔 ' + pick(D_TOPIC_FAN);
     var out = "- 이번 글 주제: 공계는 '" + pick(D_TOPIC_OFF) + "', 비계는 '" + s1 + "' (두 개면 하나는 '" + s2 + "'). 주제에 맞춰서 새로 써.\n";
     if (recent.length) out += '- 아래는 최근에 네가 쓴 글이야. 주제·첫마디·문장 구조·단어(예: 귀찮다, 짜증, 그 녀석)가 이것들과 겹치면 안 돼. 완전히 다른 결로:\n' +
       recent.map(function (p) { return '    (' + (p.by === 'official' ? '공계' : '비계') + ') ' + String(p.text).slice(0, 80); }).join('\n') + '\n';
@@ -1425,7 +1427,7 @@
       '- 추파 댓글에는 네가 공계로 짧고 딱딱하게 선을 긋는 답글 reply 를 달아. 매번 다른 말로, 최근 답글이랑 겹치지 않게. 답글 안 다는 댓글은 reply 를 빈칸으로.\n' +
       '- 비계에서는 가끔(세 번에 한 번쯤) 다른 사람 글을 알티(재게시)해. 마음에 와닿는 문장, 사랑이나 그리움에 관한 짧고 좋은 글, 위로가 되는 말 같은 것. 글쓴이는 지어낸 계정(rt.name, rt.handle)이고 문장도 네가 새로 지어내. 실제 사람·책·노래 가사는 인용하지 마. 그냥 알티면 text 를 비우고, 한마디 얹는 인용이면 text 에 짧게 (예: 이거 딱 그녀석 얘기네).\n' +
       '- 비계는 ' + u + '하고만 노는 계정이라 다른 사람 반응은 없어 (likes 는 0).\n' +
-      '- 비계 글: 꾸밈없는 혼잣말, 짧게. 위에서 정한 주제로. 공계 팬 얘기는 아주 가끔만 (열 번에 한 번). ' + u + '이(가) 볼 걸 알고 쓰는 듯한 느낌이 가끔 나도 좋아. fans 는 빈칸.\n') +
+      '- 비계 글: 꾸밈없는 혼잣말, 짧게. 위에서 정한 주제로. ' + u + '이(가) 볼 걸 알고 쓰는 듯한 느낌이 가끔 나도 좋아. fans 는 빈칸.\n') +
       '- JSON 으로만 답해: {"posts":[{"account":"official 또는 secret","text":"...","likes":숫자,"fans":[{"name":"...","handle":"@...","text":"...","reply":""}],"rt":{"name":"","handle":"","text":""}}]} (rt 는 알티할 때만 채우고, 아니면 빈칸)';
     var res = await geminiDirect(dSystem(), p, { max: 4096, timeout: 45000, hedge: 10000, json: true });
     var j = dJSON(res.text), base = Date.now();
