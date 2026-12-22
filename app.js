@@ -936,7 +936,7 @@
         '<div class="tl-act"><button data-cm="1">💬 ' + (cms.length || '') + '</button><button data-like="1" class="' + (p.liked_me ? 'on' : '') + '">' + (p.liked_me ? '♥' : '♡') + ' ' + (likes ? shortNum(likes) : '') + '</button>' +
         (p.liked_ai && p.by === 'mine' ? '<span class="tl-liked">' + esc(aiName()) + iga(aiName()) + ' 좋아해요</span>' : '') + '</div>';
       if (shown.length) h += '<div class="tl-cms">' + shown.map(function (c) {
-        return '<div class="tl-c' + (c.reply_to ? ' ind' : '') + (c.by === 'mine' ? ' mine' : '') + '">' + tlAv(c.by, c) + '<div><div class="tl-nm">' + tlName(c.by, c) + '</div><div class="tl-tx">' + tlText(c.text) + '</div></div></div>';
+        return '<div class="tl-c' + (c.reply_to ? ' ind' : '') + (c.by === 'mine' ? ' mine' : '') + '">' + tlAv(c.by, c) + '<div><div class="tl-nm">' + tlName(c.by, c) + '</div><div class="tl-tx">' + tlText(c.text) + '</div>' + (c.by !== 'mine' ? '<button class="tl-rep" data-rep="' + esc(c.id) + '">↩ 답글</button>' : '') + '</div></div>';
       }).join('') + (!open ? '<button class="tl-more" data-more="1">댓글 ' + (cms.length - 3) + '개 더 보기</button>' : '') + '</div>';
       if (waitingOn(p)) h += '<p class="tl-wait">' + esc(aiName()) + iga(aiName()) + ' 보는 중…</p>';
       h += '</div></article>';
@@ -958,12 +958,16 @@
       var v = !p.liked_me, at = stamp(); p.liked_me = v; renderFeed();
       return saveChat(function (d) { (d.feed || []).forEach(function (x) { if (x.id === p.id) { x.liked_me = v; if (v && !x.liked_me_at) { x.liked_me_at = at; x.like_told = false; } } }); }, '좋아요').catch(handleErr);
     }
+    var rb = e.target.closest('[data-rep]');
+    if (rb) return commentOn(p, (p.comments || []).filter(function (x) { return x.id === rb.dataset.rep; })[0]);
     if (e.target.closest('[data-cm]')) return commentOn(p);
   }
-  async function commentOn(p) {
-    var t = await ask({ title: '댓글 달기', text: (p.by === 'official' ? '🌐 공계 글이에요. 팬들도 다 봐요!' : p.by === 'secret' ? '🔒 비계 글이에요.' : '💗 내 글이에요.'), input: '', ok: '달기' });
-    t = (t || '').trim(); if (!t) return;
+  async function commentOn(p, to) {     // to: 답글 달 댓글 (그 사람 아이디를 앞에 붙여 줌)
+    var h = to ? (to.by === 'official' || to.by === 'secret' ? hNorm(acc(to.by).handle) : hNorm(to.handle)) : '';
+    var t = await ask({ title: to ? '↩ 답글 달기' : '댓글 달기', text: (p.by === 'official' ? '🌐 공계 글이에요. 팬들도 다 봐요!' : p.by === 'secret' ? '🔒 비계 글이에요.' : '💗 내 글이에요.'), input: h ? '@' + h + ' ' : '', ok: '달기' });
+    t = (t || '').trim(); if (!t || (h && t === '@' + h)) return;
     var c = { id: uid('f'), by: 'mine', text: t, at: stamp() };
+    if (to) c.reply_to = to.id;
     p.comments = (p.comments || []).concat([c]); tlOpen = p.id; renderFeed();
     try {
       await saveChat(function (d) { (d.feed || []).forEach(function (x) { if (x.id === p.id && !(x.comments || []).some(function (y) { return y.id === c.id; })) x.comments = (x.comments || []).concat([c]); }); }, '댓글');
@@ -1442,6 +1446,10 @@
     var blocks = items.map(function (it) {
       var p = it[1], c = it[2];
       var thread = (p.comments || []).slice(-8).map(function (x) { return '    ' + (x.by === 'official' ? '네 공계' : x.by === 'secret' ? '네 비계' : x.by === 'mine' ? u : (x.name || '팬')) + ': ' + String(x.text || '').slice(0, 100); }).join('\n');
+      if (c && c.reply_to) {                 // 답글: 어느 댓글에 단 건지
+        var to = (p.comments || []).filter(function (x) { return x.id === c.reply_to; })[0];
+        if (to) c = Object.assign({}, c, { text: '(↩ ' + ({ official: '네 공계', secret: '네 비계' }[to.by] || to.name || '팬') + ' 댓글 "' + String(to.text || '').slice(0, 60) + '"에 단 답글) ' + c.text });
+      }
       var mt = mentionOf(it[0] === 'post' ? p.text : c.text), mnote = mt ? ' (' + u + '이(가) ' + (mt === 'secret' ? '네 비계를 멘션함 → 꼭 secret 으로 답해' : '네 공계를 멘션함 → 꼭 official 로 답해. 팬들도 다 봐') + ')' : '';
       if (it[0] === 'post') return dJosa('[target=' + p.id + '] ' + u + '이(가) 자기 계정에 새 글을 올렸어' + mnote + ': "' + p.text + '"\n  댓글:\n' + (thread || '    (없음)'));
       var pt = p.rt ? '(알티한 글 ' + (p.rt.handle || '') + ': ' + p.rt.text + ')' + (p.text ? ' 네 한마디: ' + p.text : '') : p.text;

@@ -1071,6 +1071,11 @@ def make_feed_reply(store, cfg):
         thread = '\n'.join(f"    {('네 공계' if x['by'] == 'official' else '네 비계' if x['by'] == 'secret' else u if x['by'] == 'mine' else x.get('name', '팬'))}: {clip(x.get('text') or '', 100)}"
                            for x in (p.get('comments') or [])[-8:])
         mt = mention_of(p['text'] if kind == 'post' else c['text']) if p['by'] == 'mine' else None
+        if c and c.get('reply_to'):          # 답글: 어느 댓글에 단 건지
+            to = next((x for x in p.get('comments') or [] if x.get('id') == c['reply_to']), None)
+            if to:
+                who_ = {'official': '네 공계', 'secret': '네 비계'}.get(to.get('by'), to.get('name') or '팬')
+                c = dict(c, text=f"(↩ {who_} 댓글 \"{clip(to.get('text') or '', 60)}\"에 단 답글) {c['text']}")
         mnote = (f" ({u}이(가) " + ('네 비계를 멘션함 → 꼭 secret 으로 답해' if mt == 'secret' else '네 공계를 멘션함 → 꼭 official 로 답해. 팬들도 다 봐') + ')') if mt else ''
         if kind == 'post':
             blocks.append(f"[target={p['id']}] {u}이(가) 자기 계정에 새 글을 올렸어{mnote}: \"{p['text']}\"\n  댓글:\n{thread or '    (없음)'}")
