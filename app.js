@@ -833,6 +833,8 @@
       var bell = document.createElement('button'); bell.className = 'ico'; bell.id = 'tlSetBtn'; bell.setAttribute('aria-label', '설정'); bell.textContent = '⚙️';
       $('.bar', sec).insertBefore(bell, $('#tlNew', sec));
       bell.onclick = openSnsSet;
+      var fab = document.createElement('button'); fab.className = 'tl-fab'; fab.id = 'tlFab'; fab.setAttribute('aria-label', '글쓰기'); fab.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+      fab.onclick = function () { writePost(); }; sec.appendChild(fab);
       setTimeout(function () { goTab('tabFeed'); }, 0);
     }
     $$('.tl-seg button', sec).forEach(function (x) { x.onclick = function () { tlView = x.dataset.tl; tlOpen = null; renderFeed(); $('#tlBody').scrollTop = 0; }; });
@@ -918,6 +920,15 @@
     return f;
   }
   function waitingOn(p) { return (p.by === 'mine' && !p.seen) || (p.comments || []).some(function (c) { return c.by === 'mine' && !c.replied; }); }
+  // 트위터 느낌 아이콘 (선만 있는 SVG)
+  var TW_SVG = function (d, fill) { return '<svg class="tw-i" viewBox="0 0 24 24" aria-hidden="true"><path d="' + d + '"' + (fill ? ' fill="currentColor" stroke="none"' : '') + '/></svg>'; };
+  var TW_ICON = {
+    reply: TW_SVG('M4.5 11.2c0-4 3.3-7.2 7.4-7.2h1.3c4.3 0 7.8 3.4 7.8 7.6 0 2.9-1.7 5.5-4.3 6.8l-5.8 3v-3.4h-.6C6.8 18 4.5 14.9 4.5 11.2z'),
+    rt: TW_SVG('M4.5 9V7.5A2.5 2.5 0 0 1 7 5h10l-2.5-2.5M17 5l-2.5 2.5M19.5 15v1.5A2.5 2.5 0 0 1 17 19H7l2.5 2.5M7 19l2.5-2.5'),
+    heart: TW_SVG('M12 20.3s-7.5-4.6-8.8-9.6C2.4 7.6 4.3 4.7 7.4 4.6c1.9 0 3.5 1.1 4.6 2.7 1.1-1.6 2.7-2.7 4.6-2.7 3.1.1 5 3 4.2 6.1-1.3 5-8.8 9.6-8.8 9.6z'),
+    heartOn: TW_SVG('M12 20.3s-7.5-4.6-8.8-9.6C2.4 7.6 4.3 4.7 7.4 4.6c1.9 0 3.5 1.1 4.6 2.7 1.1-1.6 2.7-2.7 4.6-2.7 3.1.1 5 3 4.2 6.1-1.3 5-8.8 9.6-8.8 9.6z', 1),
+    mark: TW_SVG('M6.5 3.5h11v17l-5.5-4-5.5 4z')
+  };
   var trOpen = {};       // 독일어 글 '번역 보기' 펼친 것
   function trPart(k, ko) {
     if (!ko) return '';
@@ -934,24 +945,40 @@
     var h = '<div class="tl-prof">' + tlAv(tlView) + '<div class="tl-pn">' + tlName(tlView).replace('<em class="tl-me">나</em>', '') + '</div>' +
       (tlView !== 'mine' && acc(tlView).handle ? '<button class="tl-pbtn" data-at="1">@ 멘션</button>' : '') + (SNS ? '' : '<button class="tl-pbtn" data-pic="1">📷 프사</button>' + (cfg['tl_av_' + tlView] ? '<button class="tl-pbtn" data-picdel="1">기본</button>' : '')) + '</div>';
     h += loading ? '<p class="tl-load">✨ ' + esc(aiName()) + iga(aiName()) + ' 새 글을 쓰는 중…</p>' : '';
-    if (!list.length) h += '<p class="empty" style="margin-top:28%">' + (tlView === 'mine' ? '아직 내 글이 없어요<br>✏️를 눌러 글을 써 보세요' : '아직 글이 없어요<br>✨를 누르면 새 글을 불러와요') + '</p>';
+    if (!list.length) h += '<p class="empty" style="margin-top:28%">' + (tlView === 'mine' ? '아직 내 글이 없어요<br>' + (SNS ? '오른쪽 아래 ＋' : '✏️') + '를 눌러 글을 써 보세요' : '아직 글이 없어요<br>✨를 누르면 새 글을 불러와요') + '</p>';
     list.forEach(function (p) {
       var cms = p.comments || [], open = tlOpen === p.id || cms.length <= 6;
       var shown = open ? cms : cms.slice(0, 3);
       var likes = (p.by === 'secret' ? 0 : (p.likes || 0)) + (p.liked_me ? 1 : 0) + (p.liked_ai ? 1 : 0);      // 비계는 하트랑만: 남의 마음은 없음
-      var plainRt = p.rt && !dCleanRt(p.text, p.rt);
-      h += '<article class="tl-post' + (p.rt ? ' has-rt' : '') + '" data-pid="' + esc(p.id) + '">' +
-        (plainRt ? '<div class="tl-rtby">🔁 ' + esc(acc(p.by).name) + '님이 재게시함</div>' + tlAv('fan', p.rt) + '<div class="tl-main"><div class="tl-nm">' + tlName('fan', p.rt) + '<span> · ' + esc(tlAgo(p.at)) + '</span></div><div class="tl-tx">' + esc(p.rt.text) + '</div>' + trPart(p.id + ':rt', p.rt.ko)
-          : tlAv(p.by) + '<div class="tl-main"><div class="tl-nm">' + tlName(p.by) + '<span> · ' + esc(tlAgo(p.at)) + '</span></div>' +
+      var plainRt = p.rt && !dCleanRt(p.text, p.rt), more = shown.length > 0;
+      var col = function (av, line) { return '<div class="tw-col">' + av + (line ? '<i class="tw-line"></i>' : '') + '</div>'; };
+      h += '<article class="tl-post tw' + (p.rt ? ' has-rt' : '') + '" data-pid="' + esc(p.id) + '">' +
+        (plainRt ? '<div class="tl-rtby">' + TW_ICON.rt + ' ' + esc(acc(p.by).name) + '님이 재게시함</div>' : '') +
+        '<div class="tw-row">' +
+        (plainRt ? col(tlAv('fan', p.rt), more) + '<div class="tl-main"><div class="tl-nm">' + tlName('fan', p.rt) + '<span> · ' + esc(tlAgo(p.at)) + '</span></div><div class="tl-tx">' + esc(p.rt.text) + '</div>' + trPart(p.id + ':rt', p.rt.ko)
+          : col(tlAv(p.by), more) + '<div class="tl-main"><div class="tl-nm">' + tlName(p.by) + '<span> · ' + esc(tlAgo(p.at)) + '</span></div>' +
             '<div class="tl-tx">' + tlText(p.rt ? dCleanRt(p.text, p.rt) : p.text) + '</div>' + trPart(p.id, p.ko) +
             (p.rt ? '<div class="tl-quote"><div class="tl-nm">' + tlAv('fan', p.rt) + tlName('fan', p.rt) + '</div><div class="tl-tx">' + esc(p.rt.text) + '</div>' + trPart(p.id + ':rt', p.rt.ko) + '</div>' : '')) +
-        '<div class="tl-act"><button data-cm="1">💬 ' + (cms.length || '') + '</button><button data-like="1" class="' + (p.liked_me ? 'on' : '') + '">' + (p.liked_me ? '♥' : '♡') + ' ' + (likes ? shortNum(likes) : '') + '</button>' +
-        (p.liked_ai && p.by === 'mine' ? '<span class="tl-liked">' + esc(aiName()) + iga(aiName()) + ' 좋아해요</span>' : '') + '</div>';
-      if (shown.length) h += '<div class="tl-cms">' + shown.map(function (c) {
-        return '<div class="tl-c' + (c.reply_to ? ' ind' : '') + (c.by === 'mine' ? ' mine' : '') + '">' + tlAv(c.by, c) + '<div><div class="tl-nm">' + tlName(c.by, c) + '</div><div class="tl-tx">' + tlText(c.text) + '</div>' + (c.by !== 'mine' ? '<button class="tl-rep" data-rep="' + esc(c.id) + '">↩ 답글</button>' : '') + '</div></div>';
-      }).join('') + (!open ? '<button class="tl-more" data-more="1">댓글 ' + (cms.length - 3) + '개 더 보기</button>' : '') + '</div>';
+        '<div class="tl-act"><button data-cm="1" aria-label="댓글">' + TW_ICON.reply + '<span>' + (cms.length || '') + '</span></button>' +
+        '<button class="tw-off" aria-hidden="true" tabindex="-1">' + TW_ICON.rt + '</button>' +
+        '<button data-like="1" class="' + (p.liked_me ? 'on' : '') + '" aria-label="마음">' + (p.liked_me ? TW_ICON.heartOn : TW_ICON.heart) + '<span>' + (likes ? shortNum(likes) : '') + '</span></button>' +
+        '<button class="tw-off" aria-hidden="true" tabindex="-1">' + TW_ICON.mark + '</button></div>' +
+        (p.liked_ai && p.by === 'mine' ? '<div class="tl-liked">' + TW_ICON.heartOn + ' ' + esc(aiName()) + iga(aiName()) + ' 좋아해요</div>' : '') + '</div></div>';
+      var byId = {}; cms.forEach(function (c) { byId[c.id] = c; });
+      var hOf = function (by, c) { return by === 'official' || by === 'secret' || by === 'mine' ? acc(by).handle : (c && c.handle) || ''; };
+      shown.forEach(function (c, i) {
+        var to = c.reply_to && byId[c.reply_to], toH = to ? hOf(to.by, to) : (plainRt ? p.rt.handle : hOf(p.by));
+        h += '<div class="tw-row tw-c' + (c.by === 'mine' ? ' mine' : '') + '">' + col(tlAv(c.by, c), i < shown.length - 1) +
+          '<div class="tl-main"><div class="tl-nm">' + tlName(c.by, c) + (c.at ? '<span> · ' + esc(tlAgo(c.at)) + '</span>' : '') + '</div>' +
+          (toH ? '<div class="tw-to"><b>' + esc(toH) + '</b> 님에게 보내는 답글</div>' : '') +
+          '<div class="tl-tx">' + tlText(c.text) + '</div>' +
+          '<div class="tl-act sm">' + (c.by !== 'mine' ? '<button data-rep="' + esc(c.id) + '" aria-label="답글">' + TW_ICON.reply + '</button>' : '<button class="tw-off" aria-hidden="true" tabindex="-1">' + TW_ICON.reply + '</button>') +
+          '<button class="tw-off" aria-hidden="true" tabindex="-1">' + TW_ICON.rt + '</button>' +
+          '<button class="tw-off' + (c.liked_ai ? ' on' : '') + '" aria-hidden="true" tabindex="-1">' + (c.liked_ai ? TW_ICON.heartOn : TW_ICON.heart) + '</button></div></div></div>';
+      });
+      if (!open) h += '<button class="tl-more" data-more="1">답글 ' + (cms.length - 3) + '개 더 보기</button>';
       if (waitingOn(p)) h += '<p class="tl-wait">' + esc(aiName()) + iga(aiName()) + ' 보는 중…</p>';
-      h += '</div></article>';
+      h += '</article>';
     });
     $('#tlBody').innerHTML = h;
     $$('#tlBody [data-ai]').forEach(paintAvatar);
