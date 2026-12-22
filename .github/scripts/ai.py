@@ -969,8 +969,12 @@ FEED_AUTO_HOURS = 5             # 마지막 글 뒤로 이만큼 지나면 예�
 FEED_AUTO_P = 0.12             # 15분마다 도니까 확률은 낮게
 
 
+TL_OVR = {}
+
+
 def tl_acc(cfg, k):
     a = dict((TL or {}).get(k) or {})
+    a.update({x: v.strip() for x, v in (TL_OVR.get(k) or {}).items() if isinstance(v, str) and v.strip()})
     if k == 'mine':
         a.setdefault('name', C(cfg, 'user_name'))
     return a
@@ -1113,7 +1117,7 @@ def mention_of(t):
     """내 글에 @공계/@비계 아이디가 있으면 그 계정"""
     t = (t or '').lower()
     for k in ('secret', 'official'):
-        h = ((TL or {}).get(k) or {}).get('handle', '').lstrip('@').lower()
+        h = (((TL_OVR.get(k) or {}).get('handle') or '').strip() or ((TL or {}).get(k) or {}).get('handle', '')).lstrip('@').lower()
         if h and '@' + h in t:
             return k
     return None
@@ -1289,6 +1293,7 @@ def send_push(patch_file):
         print('보낼 알림이 없어요.')
         return
     cfg = load(CONFIG, None) or {}
+    TL_OVR.update(cfg.get('tl_names') or {})       # 설정에서 바꾼 SNS 이름·아이디
     v = cfg.get('push_vapid') or {}
     subs = (load(PUSH, None) or {}).get('subs') or []
     if not v.get('private_pem') or not subs:
@@ -1426,6 +1431,7 @@ def main():
     ap.add_argument('--out')
     a = ap.parse_args()
     cfg = load(CONFIG, None) or {}
+    TL_OVR.update(cfg.get('tl_names') or {})       # 설정에서 바꾼 SNS 이름·아이디
     try:
         TZ = ZoneInfo(C(cfg, 'timezone'))
     except Exception:

@@ -846,8 +846,14 @@
     $('#tlBody').addEventListener('click', feedClick);
   }
   function afterFeed(r) { if (r !== 'success') toast('타임라인을 불러오지 못했어요. 잠시 뒤 다시 해 주세요', 3000); renderFeed(); }
+  function tlRaw(k) {         // timeline.json + 설정에서 바꾼 이름·아이디
+    var a = Object.assign({}, (TL && TL[k]) || {}), o = (cfg.tl_names || {})[k] || {};
+    ['name', 'handle'].forEach(function (x) { if (String(o[x] || '').trim()) a[x] = String(o[x]).trim(); });
+    if (a.handle && a.handle.charAt(0) !== '@') a.handle = '@' + a.handle;
+    return a;
+  }
   function acc(k) {
-    var a = (TL && TL[k]) || {};
+    var a = tlRaw(k);
     if (k === 'mine') return { name: a.name || cfg.user_name || '나', handle: a.handle || '@me' };
     return { name: a.name || aiName(), handle: a.handle || '' };
   }
@@ -896,7 +902,7 @@
   function hNorm(h) { return String(h || '').replace(/^@/, '').toLowerCase(); }
   function mentionOf(t) {
     if (!TL) return null; t = String(t || '').toLowerCase();
-    var s = hNorm(TL.secret && TL.secret.handle), o = hNorm(TL.official && TL.official.handle);
+    var s = hNorm(tlRaw('secret').handle), o = hNorm(tlRaw('official').handle);
     if (s && t.indexOf('@' + s) >= 0) return 'secret';
     if (o && t.indexOf('@' + o) >= 0) return 'official';
     return null;
@@ -1424,7 +1430,7 @@
 
   // ---------------------------------------------------------------- ⚡ 3단계: 타임라인도 폰에서 바로 (새 글 · 댓글 답글)
   function dFeedRules() {
-    var u = cfg.user_name || '나', o = (TL && TL.official) || {}, sc = (TL && TL.secret) || {}, me = (TL && TL.mine) || {};
+    var u = cfg.user_name || '나', o = tlRaw('official'), sc = tlRaw('secret'), me = tlRaw('mine');
     return dJosa('# SNS 설정\n' +
       '- 공계 ' + (o.handle || '') + ' (' + (o.name || '') + '): ' + (o.about || '공개 계정. 반듯하고 공식적인 말투, 사생활은 숨김.') + '\n' +
       '- 비계 ' + (sc.handle || '') + ': ' + (sc.about || '진짜 속마음을 쓰는 비밀 계정. 꾸밈없는 혼잣말.') + ' ' + u + '도 이 계정을 알고 보고 있어.\n' +
@@ -2270,6 +2276,7 @@
         var b = e.target.closest('[data-avpic]');
         if (b) { var fi = document.createElement('input'); fi.type = 'file'; fi.accept = 'image/*'; var who = b.dataset.avpic; fi.onchange = function () { if (fi.files[0]) setTlAvatar(who, fi.files[0]); }; fi.click(); return; }
         b = e.target.closest('[data-avdel]'); if (b) return setTlAvatar(b.dataset.avdel, null);
+        if (e.target.closest('[data-nmsave]')) return saveTlNames();
       });
       document.body.appendChild(el);
     }
@@ -2284,8 +2291,23 @@
       '<div class="sns-sec"><div class="sns-lab">프로필 사진</div>' + ['official', 'secret', 'mine'].map(function (k) {
         return '<div class="sns-av">' + tlAv(k) + '<div class="sns-nm"><b>' + lab[k] + '</b><span>' + esc(acc(k).handle || '') + '</span></div>' +
           '<button class="tl-pbtn" data-avpic="' + k + '">📷 바꾸기</button>' + (cfg['tl_av_' + k] ? '<button class="tl-pbtn" data-avdel="' + k + '">기본</button>' : '') + '</div>';
-      }).join('') + '</div></div>';
+      }).join('') + '</div>' +
+      '<div class="sns-sec"><div class="sns-lab">이름 · 아이디</div>' + ['official', 'secret', 'mine'].map(function (k) {
+        var a = acc(k);
+        return '<div class="sns-ed"><b>' + lab[k] + '</b><input data-nm="' + k + '" value="' + esc(a.name || '') + '" placeholder="이름"><input data-hd="' + k + '" value="' + esc(a.handle || '') + '" placeholder="@아이디" autocapitalize="off" autocomplete="off"></div>';
+      }).join('') + '<button class="btn" data-nmsave="1">이름 · 아이디 저장</button></div></div>';
     $$('#snsSet [data-ai]').forEach(paintAvatar);
+  }
+  async function saveTlNames() {
+    var v = {};
+    ['official', 'secret', 'mine'].forEach(function (k) {
+      var n = $('#snsSet [data-nm="' + k + '"]').value.trim(), h = $('#snsSet [data-hd="' + k + '"]').value.trim().replace(/^@+/, '').replace(/[^0-9A-Za-z_.]/g, '');
+      v[k] = { name: n, handle: h ? '@' + h : '' };
+    });
+    try {
+      await track(Core.modifyJSON(CONFIG, {}, function (d) { d.tl_names = v; }, 'SNS 이름·아이디'));
+      cfg.tl_names = v; toast('바꿨어요 💗'); renderFeed(); paintSnsSet();
+    } catch (e) { handleErr(e); }
   }
   async function snsBell() {
     var st = 'off'; try { st = await pushStatus(); } catch (e) {}
