@@ -12,7 +12,7 @@
     ai_name: 'AI', user_name: '나', timezone: 'Asia/Seoul', temperature: 0.95, max_bubbles: 4, one_sentence: false,
     max_chat_replies_per_day: 60, max_letter_replies: 5, memory_every: 40, memory_chars: 600, history: 30, history_days: 3,
     nudge_on: true, nudge_hours: 4, nudge_per_day: 2, push_replies: false, react_on: true,
-    sticker_on: true, anniv_start: '', bday_user: '', bday_ai: '', memo_on: true, gacha_ai_on: true, mood_on: true, status_on: true, photo_diary_on: true, call_on: true, feed_on: true, feed_push: true, direct_on: true
+    sticker_on: true, anniv_start: '', bday_user: '', bday_ai: '', memo_on: true, gacha_ai_on: true, mood_on: true, status_on: true, photo_diary_on: true, call_on: true, feed_on: true, feed_push: true, direct_mode: 'sns'
   };
   var PUSHF = 'data/push.json';
   var SNS = !!window.SNS_APP;                      // sns.html: 타임라인만 있는 따로 된 앱
@@ -838,7 +838,7 @@
     $$('.tl-seg button', sec).forEach(function (x) { x.onclick = function () { tlView = x.dataset.tl; tlOpen = null; renderFeed(); $('#tlBody').scrollTop = 0; }; });
     $('#tlNew').onclick = async function () {
       if (busyWith('feedpost') || busyWith('feed') || D_FEED_BUSY) return toast('이미 불러오는 중이에요');
-      toast(aiName() + iga(aiName()) + ' 글 쓰는 중…' + (directOn() ? '' : ' (30초~1분)'), 2500);
+      toast(aiName() + iga(aiName()) + ' 글 쓰는 중…' + (directOn('feed') ? '' : ' (30초~1분)'), 2500);
       if (await feedDirect('post')) return;
       requestAI('feedpost').then(afterFeed); renderFeed();
     };
@@ -986,13 +986,13 @@
   }
   function feedReplySoon() {                   // 여러 개 달면 모아서 한 번에
     clearTimeout(tlTimer);
-    tlTimer = setTimeout(feedKick, directOn() ? 1500 : 2500);
+    tlTimer = setTimeout(feedKick, directOn('feed') ? 1500 : 2500);
   }
   function feedQueued() { return AI.queue.some(function (j) { return j.mode === 'feed'; }); }
   function feedKick() {                        // 답 못 받은 댓글·글이 있으면 (이미 줄 서 있는 게 없을 때) 세가를 부름 → 끝나고 또 남았으면 한 번 더
     clearTimeout(tlTimer);
     if (!TL || feedQueued() || D_FEED_BUSY || !(store.feed || []).some(waitingOn)) return;
-    if (directOn()) {
+    if (directOn('feed')) {
       feedDirect('reply').then(function (ok) {
         if (ok) { if ((store.feed || []).some(waitingOn)) setTimeout(feedKick, 800); }
         else if (!feedQueued()) requestAI('feed').then(afterFeed);
@@ -1108,7 +1108,9 @@
   function dDateLabel(day) { var d = new Date(day + 'T00:00:00Z'); return d.getUTCFullYear() + '년 ' + (d.getUTCMonth() + 1) + '월 ' + d.getUTCDate() + '일 ' + '일월화수목금토'[d.getUTCDay()] + '요일'; }
   var D_SAFETY = ['HARM_CATEGORY_HARASSMENT', 'HARM_CATEGORY_HATE_SPEECH', 'HARM_CATEGORY_DANGEROUS_CONTENT', 'HARM_CATEGORY_SEXUALLY_EXPLICIT'].map(function (c) { return { category: c, threshold: 'BLOCK_ONLY_HIGH' }; });
   function directKeys() { return (cfg.direct_keys || []).map(function (k) { return String(k || '').trim(); }).filter(Boolean); }
-  function directOn() { return cfg.direct_on !== false && directKeys().length > 0; }
+  // ⚡ 바로 연결: off = 전부 GitHub · sns = 타임라인만 폰에서 · all = 톡·전화·타임라인 다 폰에서 (편지는 언제나 GitHub)
+  function directMode() { var m = cfg.direct_mode; return m === 'off' || m === 'sns' || m === 'all' ? m : (cfg.direct_on === false ? 'off' : 'sns'); }
+  function directOn(kind) { if (!directKeys().length) return false; var m = directMode(); return m === 'all' || (m === 'sns' && kind === 'feed'); }
   // 한 모델에 한 번 묻기 (키를 차례로). 성공하면 {text, model}, 아니면 이유를 던짐
   async function geminiOne(model, system, prompt, o, ctlBox) {
     var keys = directKeys(), last = '';
@@ -1522,7 +1524,7 @@
   }
   var D_FEED_BUSY = false;
   async function feedDirect(kind) {                // kind: 'post' | 'reply'. 성공하면 true, 못 하면 false (→ GitHub)
-    if (!directOn() || D_FEED_BUSY) return false;
+    if (!directOn('feed') || D_FEED_BUSY) return false;
     D_FEED_BUSY = true; renderFeed(); updateBusy();
     try { if (kind === 'post') await feedPostDirect(); else await feedReplyDirect(); return true; }
     catch (e) { console.log('[타임라인 바로 실패 → GitHub]', e.message); toast('⚡ 바로 연결 실패: ' + String(e.message).replace('제미나이를 바로 부르지 못했어요 ', '').slice(0, 70) + ' → 천천히 할게요', 4000); return false; }
@@ -1906,7 +1908,7 @@
   function setPath(o, p, v) { var ks = p.split('.'), last = ks.pop(); ks.forEach(function (k) { if (typeof o[k] !== 'object' || o[k] === null) o[k] = {}; o = o[k]; }); o[last] = v; }
   var FIELDS = ['ai_name', 'user_name', 'timezone', 'ai_photo', 'prompt.character', 'prompt.user', 'prompt.examples', 'prompt.rules', 'prompt.chat', 'prompt.letter', 'prompt.reply', 'prompt.photo',
     'direct_keys', 'models.main', 'models.light', 'think.chat', 'think.letter', 'temperature', 'max_bubbles', 'one_sentence', 'max_chat_replies_per_day', 'max_letter_replies',
-    'memory_every', 'memory_chars', 'history', 'history_days', 'nudge_on', 'nudge_hours', 'nudge_per_day', 'push_replies', 'react_on', 'sticker_on', 'anniv_start', 'bday_user', 'bday_ai', 'memo_on', 'gacha_ai_on', 'mood_on', 'status_on', 'photo_diary_on', 'call_on', 'feed_on', 'feed_push', 'direct_on', 'rare_words'];
+    'memory_every', 'memory_chars', 'history', 'history_days', 'nudge_on', 'nudge_hours', 'nudge_per_day', 'push_replies', 'react_on', 'sticker_on', 'anniv_start', 'bday_user', 'bday_ai', 'memo_on', 'gacha_ai_on', 'mood_on', 'status_on', 'photo_diary_on', 'call_on', 'feed_on', 'feed_push', 'direct_mode', 'rare_words'];
   function changed() { return FIELDS.filter(function (p) { return JSON.stringify(getPath(draft, p)) !== JSON.stringify(getPath(orig, p)); }); }
   function settingsDirty() { return !!(orig && draft && changed().length); }
   function markDirty() { $('#saveBar').classList.toggle('hide', !settingsDirty()); }
@@ -1950,7 +1952,7 @@
       ta('prompt.photo', '사진 규칙', "AI가 (사진: 설명) 카드를 보내는 규칙. 아예 안 보내게 하려면 '사진은 보내지 마.'", { ph: PROMPT_DEF.photo }) + '</div>';
     h += '<div class="sec"><h3>AI</h3><p class="desc">Google AI Studio의 모델 목록에서 이름을 복사해 넣으세요. 한 줄에 하나, 위에서부터 시도해요 (틀리거나 한도가 차면 다음 줄).</p>' +
       '<div class="field"><label>편지용 모델</label><textarea data-p="models.main" data-lines="1" placeholder="모델 이름">' + esc((draft.models.main || []).join('\n')) + '</textarea></div>' +
-      '<label class="toggle"><span>⚡ 바로 연결 쓰기 <small style="opacity:.6">(끄면 키는 두고 GitHub 로만)</small></span><input type="checkbox" class="sw" data-p="direct_on"' + (draft.direct_on ? ' checked' : '') + '></label>' +
+      '<div class="field"><div class="lab">⚡ 바로 연결 쓸 곳</div>' + seg('direct_mode', [['sns', 'SNS만'], ['all', '전부'], ['off', '끄기']]) + '<div class="hint">SNS만: 타임라인 글·답글만 폰에서 빨리 받고, 톡·전화·편지는 GitHub 로. (편지는 언제나 GitHub)</div></div>' +
       '<div class="field"><label>⚡ 폰에서 바로 부를 제미나이 키</label><textarea data-p="direct_keys" data-lines="1" placeholder="AQ.… (한 줄에 하나, 예비 키는 아랫줄)">' + esc((draft.direct_keys || []).join('\n')) + '</textarea>' +
         '<p class="hint">넣으면 전화랑 채팅 답장이 GitHub 를 거치지 않고 바로 와서 훨씬 빨라요. 열쇠로 잠가서 저장돼요. 비우면 예전처럼 GitHub 로.</p>' +
         '<p class="hint">마지막 바로 연결: ' + esc((function () { try { return localStorage.getItem('direct_last') || '아직 없음'; } catch (e) { return '-'; } })()) + '</p></div>' +
