@@ -912,6 +912,12 @@
     return f;
   }
   function waitingOn(p) { return (p.by === 'mine' && !p.seen) || (p.comments || []).some(function (c) { return c.by === 'mine' && !c.replied; }); }
+  var trOpen = {};       // 독일어 글 '번역 보기' 펼친 것
+  function trPart(k, ko) {
+    if (!ko) return '';
+    return trOpen[k] ? '<div class="tl-tr"><b>번역</b> ' + esc(ko) + '</div><button class="tl-trb" data-tr="' + esc(k) + '">원문만 보기</button>'
+      : '<button class="tl-trb" data-tr="' + esc(k) + '">🌐 번역 보기</button>';
+  }
   function renderFeed() {
     if (!$('#tabFeed')) return;
     $$('.tl-seg button').forEach(function (x) { x.classList.toggle('on', x.dataset.tl === tlView); });
@@ -929,10 +935,10 @@
       var likes = (p.by === 'secret' ? 0 : (p.likes || 0)) + (p.liked_me ? 1 : 0) + (p.liked_ai ? 1 : 0);      // 비계는 하트랑만: 남의 마음은 없음
       var plainRt = p.rt && !dCleanRt(p.text, p.rt);
       h += '<article class="tl-post' + (p.rt ? ' has-rt' : '') + '" data-pid="' + esc(p.id) + '">' +
-        (plainRt ? '<div class="tl-rtby">🔁 ' + esc(acc(p.by).name) + '님이 재게시함</div>' + tlAv('fan', p.rt) + '<div class="tl-main"><div class="tl-nm">' + tlName('fan', p.rt) + '<span> · ' + esc(tlAgo(p.at)) + '</span></div><div class="tl-tx">' + esc(p.rt.text) + '</div>'
+        (plainRt ? '<div class="tl-rtby">🔁 ' + esc(acc(p.by).name) + '님이 재게시함</div>' + tlAv('fan', p.rt) + '<div class="tl-main"><div class="tl-nm">' + tlName('fan', p.rt) + '<span> · ' + esc(tlAgo(p.at)) + '</span></div><div class="tl-tx">' + esc(p.rt.text) + '</div>' + trPart(p.id + ':rt', p.rt.ko)
           : tlAv(p.by) + '<div class="tl-main"><div class="tl-nm">' + tlName(p.by) + '<span> · ' + esc(tlAgo(p.at)) + '</span></div>' +
-            '<div class="tl-tx">' + tlText(p.rt ? dCleanRt(p.text, p.rt) : p.text) + '</div>' +
-            (p.rt ? '<div class="tl-quote"><div class="tl-nm">' + tlAv('fan', p.rt) + tlName('fan', p.rt) + '</div><div class="tl-tx">' + esc(p.rt.text) + '</div></div>' : '')) +
+            '<div class="tl-tx">' + tlText(p.rt ? dCleanRt(p.text, p.rt) : p.text) + '</div>' + trPart(p.id, p.ko) +
+            (p.rt ? '<div class="tl-quote"><div class="tl-nm">' + tlAv('fan', p.rt) + tlName('fan', p.rt) + '</div><div class="tl-tx">' + esc(p.rt.text) + '</div>' + trPart(p.id + ':rt', p.rt.ko) + '</div>' : '')) +
         '<div class="tl-act"><button data-cm="1">💬 ' + (cms.length || '') + '</button><button data-like="1" class="' + (p.liked_me ? 'on' : '') + '">' + (p.liked_me ? '♥' : '♡') + ' ' + (likes ? shortNum(likes) : '') + '</button>' +
         (p.liked_ai && p.by === 'mine' ? '<span class="tl-liked">' + esc(aiName()) + iga(aiName()) + ' 좋아해요</span>' : '') + '</div>';
       if (shown.length) h += '<div class="tl-cms">' + shown.map(function (c) {
@@ -950,6 +956,8 @@
       var who = tlView; fi.onchange = function () { if (fi.files[0]) setTlAvatar(who, fi.files[0]); }; fi.click(); return;
     }
     if (e.target.closest('[data-picdel]')) return setTlAvatar(tlView, null);
+    var tb = e.target.closest('[data-tr]');
+    if (tb) { trOpen[tb.dataset.tr] = !trOpen[tb.dataset.tr]; return renderFeed(); }
     if (e.target.closest('[data-at]')) return writePost('@' + hNorm(acc(tlView).handle) + ' ');
     var art = e.target.closest('.tl-post'); if (!art) return;
     var p = (store.feed || []).filter(function (x) { return x.id === art.dataset.pid; })[0]; if (!p) return;
@@ -1253,6 +1261,7 @@
     var u = cfg.user_name || '나', lab = { official: '공계', secret: '비계', mine: u + ' 계정' };
     return (store.feed || []).slice(-n).map(function (p) {
       var rt = p.rt, body = rt ? '알티 — ' + rt.handle + ': ' + String(rt.text).slice(0, 90) + (p.text ? ' / 한마디: ' + p.text.slice(0, 60) : '') : String(p.text || '').slice(0, 120);
+      if (p.ko) body += dJosa(' (독일어로 쓴 글. 뜻: ' + String(p.ko).slice(0, 100) + ' — ' + u + '은(는) 못 알아볼 거라 생각하고 씀)');
       var l = '[' + p.at.slice(5, 16).replace('T', ' ') + '] (' + (lab[p.by] || p.by) + ') ' + body;
       (p.comments || []).filter(function (c) { return ['mine', 'official', 'secret'].indexOf(c.by) >= 0; }).slice(-3).forEach(function (c) {
         l += '\n    ↳ ' + (c.by === 'mine' ? u : c.by === 'official' ? '네 공계' : '네 비계') + ': ' + String(c.text).slice(0, 80);
@@ -1432,8 +1441,10 @@
     var u = cfg.user_name || '나', pick = function (a) { return a[Math.floor(Math.random() * a.length)]; };
     var recent = (store.feed || []).filter(function (p) { return (p.by === 'official' || p.by === 'secret') && String(p.text || '').trim(); }).slice(-8);
     var s1 = pick(D_TOPIC_SEC), s2 = pick(D_TOPIC_SEC.filter(function (x) { return x !== s1; }));
-    if (Math.random() < 0.35) s1 = '공계 팬 때문에 피곤한 마음 — 이번엔 ' + pick(D_TOPIC_FAN);
-    var out = "- 이번 글 주제: 공계는 '" + pick(D_TOPIC_OFF) + "', 비계는 '" + s1 + "' (두 개면 하나는 '" + s2 + "'). 주제에 맞춰서 새로 써.\n";
+    var x = Math.random();
+    if (x < 0.35) s1 = '공계 팬 때문에 피곤한 마음 — 이번엔 ' + pick(D_TOPIC_FAN);
+    else if (x < 0.55) s1 = '독일어 고백 — {u}은(는) 독일어를 Ich liebe dich 말고는 모르니까 못 알아볼 거라 생각하고, 독일어로만 솔직한 마음을 씀. 한국어 단어는 섞지 마. text 는 독일어, ko 에 자연스러운 한국어 번역';
+    var out = "- 이번 글 주제: 공계는 '" + pick(D_TOPIC_OFF) + "', 비계는 '" + s1 + "' (두 개면 하나는 '" + s2 + "'). 주제에 맞춰서 새로 써.\n" + (Math.random() < 0.4 ? '- 알티를 한다면 이번엔 독일어 감성 글로 (지어낸 독일 계정, rt.text 는 독일어, rt.ko 에 한국어 번역).\n' : '');
     if (recent.length) out += '- 아래는 최근에 네가 쓴 글이야. 주제·첫마디·문장 구조·단어(예: 귀찮다, 짜증, 그 녀석)가 이것들과 겹치면 안 돼. 완전히 다른 결로:\n' +
       recent.map(function (p) { return '    (' + (p.by === 'official' ? '공계' : '비계') + ') ' + String(p.text).slice(0, 80); }).join('\n') + '\n';
     return dJosa(dNames(out.replace(/\{u\}/g, u)));
@@ -1450,7 +1461,7 @@
       '- 비계에서는 가끔(세 번에 한 번쯤) 다른 사람 글을 알티(재게시)해. 마음에 와닿는 문장, 사랑이나 그리움에 관한 짧고 좋은 글, 위로가 되는 말 같은 것. 글쓴이는 지어낸 계정(rt.name, rt.handle)이고 문장도 네가 새로 지어내. 실제 사람·책·노래 가사는 인용하지 마. 그냥 알티면 text 를 비우고, 한마디 얹는 인용이면 text 에 짧게 (예: 이거 딱 그녀석 얘기네).\n' +
       '- 비계는 ' + u + '하고만 노는 계정이라 다른 사람 반응은 없어 (likes 는 0).\n' +
       '- 비계 글: 꾸밈없는 혼잣말, 짧게. 위에서 정한 주제로. ' + u + '이(가) 볼 걸 알고 쓰는 듯한 느낌이 가끔 나도 좋아. 혼자 쓰는 계정이라 가끔(다섯 번에 한 번쯤) 거친 말이나 가벼운 욕(아 씨, 젠장 정도)이 섞여도 돼. fans 는 빈칸.\n') +
-      '- JSON 으로만 답해: {"posts":[{"account":"official 또는 secret","text":"...","likes":숫자,"fans":[{"name":"...","handle":"@...","text":"...","reply":""}],"rt":{"name":"","handle":"","text":""}}]} (rt 는 알티할 때만 채우고, 아니면 빈칸)';
+      '- JSON 으로만 답해: {"posts":[{"account":"official 또는 secret","text":"...","likes":숫자,"fans":[{"name":"...","handle":"@...","text":"...","reply":""}],"ko":"","rt":{"name":"","handle":"","text":"","ko":""}}]} (ko 는 독일어로 썼을 때만 한국어 번역. rt 는 알티할 때만 채우고, 아니면 빈칸)';
     var res = await geminiDirect(dSystem(), p, { max: 4096, timeout: 45000, hedge: 10000, json: true });
     var j = dJSON(res.text), base = Date.now();
     var isRt = function (q) { return q.account === 'secret' && q.rt && String(q.rt.text || '').trim(); };
@@ -1465,7 +1476,8 @@
         if (String(f.reply || '').trim()) cm.push({ id: uid('f'), by: 'official', text: String(f.reply).trim().slice(0, 300), at: fat, reply_to: cid });
       });
       var post = { id: uid('p'), by: q.account, text: (isRt(q) ? dCleanRt(q.text, q.rt) : String(q.text || '').trim()).slice(0, 600), at: at, likes: q.account === 'official' ? Math.max(0, q.likes | 0) : 0, comments: cm, model: res.model, direct: true };
-      if (isRt(q)) post.rt = { name: String(q.rt.name || '익명').slice(0, 30), handle: dHandle(q.rt.handle, 'someone'), text: String(q.rt.text).trim().slice(0, 400), likes: 800 + Math.floor(Math.random() * 60000) };
+      if (String(q.ko || '').trim() && post.text) post.ko = String(q.ko).trim().slice(0, 600);
+      if (isRt(q)) { post.rt = { name: String(q.rt.name || '익명').slice(0, 30), handle: dHandle(q.rt.handle, 'someone'), text: String(q.rt.text).trim().slice(0, 400), likes: 800 + Math.floor(Math.random() * 60000) }; if (String(q.rt.ko || '').trim()) post.rt.ko = String(q.rt.ko).trim().slice(0, 400); }
       return post;
     });
     await saveChat(function (d) { d.feed = d.feed || []; var have = {}; d.feed.forEach(function (x) { have[x.id] = 1; }); posts.forEach(function (x) { if (!have[x.id]) d.feed.push(x); }); d.feed = d.feed.slice(-150); }, '타임라인 새 글 (바로)');

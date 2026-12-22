@@ -983,6 +983,8 @@ def feed_digest(store, cfg, n=8):
     for p in (store.get('feed') or [])[-n:]:
         rt = p.get('rt')
         body = (f"알티 — {rt.get('handle')}: {clip(rt.get('text') or '', 90)}" + (f" / 한마디: {clip(p.get('text') or '', 60)}" if p.get('text') else '')) if rt else clip(p.get('text') or '', 120)
+        if p.get('ko'):
+            body += fix_josa(f" (독일어로 쓴 글. 뜻: {clip(p['ko'], 100)} — {u}은(는) 못 알아볼 거라 생각하고 씀)")
         line = f"[{p['at'][5:16].replace('T', ' ')}] ({lab.get(p['by'], p['by'])}) {body}"
         mine = [c for c in p.get('comments') or [] if c.get('by') in ('mine', 'official', 'secret')]
         for c in mine[-3:]:
@@ -1024,9 +1026,12 @@ def feed_variety(store, cfg, with_off):
     feed = store.get('feed') or []
     recent = [p for p in feed if p['by'] in ('official', 'secret') and (p.get('text') or '').strip()][-8:]
     sec = random.sample(FEED_TOPIC_SEC, 2)
-    if random.random() < 0.35:
+    x = random.random()
+    if x < 0.35:
         sec[0] = '공계 팬 때문에 피곤한 마음 — 이번엔 ' + random.choice(FEED_TOPIC_FAN)
-    out = '- 이번 글 주제: ' + (f"공계는 '{random.choice(FEED_TOPIC_OFF)}', " if with_off else '') + f"비계는 '{sec[0]}' (두 개면 하나는 '{sec[1]}'). 주제에 맞춰서 새로 써.\n"
+    elif x < 0.55:
+        sec[0] = '독일어 고백 — {u}은(는) 독일어를 Ich liebe dich 말고는 모르니까 못 알아볼 거라 생각하고, 독일어로만 솔직한 마음을 씀. 한국어 단어는 섞지 마. text 는 독일어, ko 에 자연스러운 한국어 번역'
+    out = '- 이번 글 주제: ' + (f"공계는 '{random.choice(FEED_TOPIC_OFF)}', " if with_off else '') + f"비계는 '{sec[0]}' (두 개면 하나는 '{sec[1]}'). 주제에 맞춰서 새로 써.\n" + ('- 알티를 한다면 이번엔 독일어 감성 글로 (지어낸 독일 계정, rt.text 는 독일어, rt.ko 에 한국어 번역).\n' if random.random() < 0.4 else '')
     if recent:
         out += '- 아래는 최근에 네가 쓴 글이야. 주제·첫마디·문장 구조·단어(예: 귀찮다, 짜증, 그 녀석)가 이것들과 겹치면 안 돼. 완전히 다른 결로:\n' + \
             '\n'.join(f"    ({'공계' if p['by'] == 'official' else '비계'}) {clip(p['text'], 80)}" for p in recent) + '\n'
@@ -1063,7 +1068,7 @@ def make_feed_post(store, cfg, force_official=False):
                        f"그냥 알티면 text 를 비우고, 한마디 얹는 인용이면 text 에 짧게 (예: 이거 딱 그녀석 얘기네).\n"
                        f"- 비계는 {u}하고만 노는 계정이라 다른 사람 반응은 없어 (likes 는 0).\n"
                        f"- 비계 글: 꾸밈없는 혼잣말, 짧게. 위에서 정한 주제로. {u}이(가) 볼 걸 알고 쓰는 듯한 느낌이 가끔 나도 좋아. 혼자 쓰는 계정이라 가끔(다섯 번에 한 번쯤) 거친 말이나 가벼운 욕(아 씨, 젠장 정도)이 섞여도 돼. likes 는 0~3, fans 는 빈칸.\n"
-                       "- JSON 으로만 답해: {\"posts\":[{\"account\":\"official 또는 secret\",\"text\":\"...\",\"likes\":숫자,\"fans\":[{\"name\":\"...\",\"handle\":\"@...\",\"text\":\"...\",\"reply\":\"\"}],\"rt\":{\"name\":\"\",\"handle\":\"\",\"text\":\"\"}}]} (rt 는 알티할 때만 채우고, 아니면 빈칸)"))
+                       "- JSON 으로만 답해: {\"posts\":[{\"account\":\"official 또는 secret\",\"text\":\"...\",\"likes\":숫자,\"fans\":[{\"name\":\"...\",\"handle\":\"@...\",\"text\":\"...\",\"reply\":\"\"}],\"ko\":\"\",\"rt\":{\"name\":\"\",\"handle\":\"\",\"text\":\"\",\"ko\":\"\"}}]} (rt 는 알티할 때만 채우고, 아니면 빈칸. ko 는 독일어로 썼을 때만 한국어 번역, 아니면 빈칸)"))
     res, model = gemini_json(cfg, prompt)
     if not res:
         return None
@@ -1089,10 +1094,14 @@ def make_feed_post(store, cfg, force_official=False):
                     cm.append({'id': new_id('f'), 'by': 'official', 'text': clip(f['reply'].strip(), 300), 'at': fat, 'reply_to': cid})
         post = {'id': new_id('p'), 'by': p['account'], 'text': clip(clean_rt_text(p.get('text'), p.get('rt')) if _rt(p) else (p.get('text') or '').strip(), 600), 'at': at,
                 'likes': max(0, int(p.get('likes') or 0)) if p['account'] == 'official' else 0, 'comments': cm, 'model': model}
+        if (p.get('ko') or '').strip() and post['text']:
+            post['ko'] = clip(p['ko'].strip(), 600)          # 독일어 글의 번역 (번역 보기)
         if _rt(p):
             r = p['rt']
             post['rt'] = {'name': clip(r.get('name') or '익명', 30), 'handle': '@' + re.sub(r'[^0-9A-Za-z_.]', '', str(r.get('handle') or 'someone'))[:24].lstrip('@'),
                           'text': clip(r['text'].strip(), 400), 'likes': random.randint(800, 60000)}
+            if (r.get('ko') or '').strip():
+                post['rt']['ko'] = clip(r['ko'].strip(), 400)
         posts.append(post)
     if not posts:
         return None
