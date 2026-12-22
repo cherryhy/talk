@@ -1081,6 +1081,7 @@
     return bits.length ? ' (' + bits.join(' · ') + ')' : '';
   }
   function dDateLabel(day) { var d = new Date(day + 'T00:00:00Z'); return d.getUTCFullYear() + '년 ' + (d.getUTCMonth() + 1) + '월 ' + d.getUTCDate() + '일 ' + '일월화수목금토'[d.getUTCDay()] + '요일'; }
+  var D_SAFETY = ['HARM_CATEGORY_HARASSMENT', 'HARM_CATEGORY_HATE_SPEECH', 'HARM_CATEGORY_DANGEROUS_CONTENT', 'HARM_CATEGORY_SEXUALLY_EXPLICIT'].map(function (c) { return { category: c, threshold: 'BLOCK_ONLY_HIGH' }; });
   function directKeys() { return (cfg.direct_keys || []).map(function (k) { return String(k || '').trim(); }).filter(Boolean); }
   function directOn() { return cfg.direct_on !== false && directKeys().length > 0; }
   // 한 모델에 한 번 묻기 (키를 차례로). 성공하면 {text, model}, 아니면 이유를 던짐
@@ -1088,8 +1089,10 @@
     var keys = directKeys(), last = '';
     for (var k = 0; k < keys.length; k++) {
       var body = { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: { temperature: +cfg.temperature || 0.95, maxOutputTokens: o.max || 2048, thinkingConfig: { thinkingLevel: 'low' } } };
+        generationConfig: { temperature: +cfg.temperature || 0.95, maxOutputTokens: o.max || 2048, thinkingConfig: { thinkingLevel: o.think || 'low' } },
+        safetySettings: D_SAFETY };     // GitHub 쪽과 같은 안전 설정 (기본값은 더 깐깐해서 말투가 순해짐)
       if (o.json) body.generationConfig.responseMimeType = 'application/json';
+      if (o.think === 'off') delete body.generationConfig.thinkingConfig;
       for (var tries = 0; tries < 3; tries++) {
         var ctl = new AbortController(); ctlBox.push(ctl);
         var tm = setTimeout(function () { ctl.abort(); }, o.timeout || 40000);
@@ -1322,7 +1325,7 @@
       p += dJosa('\n- ' + u + '이(가) 가챠(뽑기)에서 뽑은 걸 너한테 보여 줬어. 네 성격대로 그 물건에 반응해 줘.');
       if (cards.some(function (c) { return c.r === 'SSR'; })) p += ' 특히 SSR 카드는 아주 드물게 나오는 특별 카드야. 카드 설명의 주제로, 평소보다 진심이 담긴 특별한 말을 해 줘 (평소엔 잘 안 하는 말이면 더 좋아).';
     }
-    var res = await geminiDirect(dSystem(), p, { max: 4096, timeout: 40000, hedge: 9000 });
+    var res = await geminiDirect(dSystem(), p, { max: 4096, timeout: 60000, hedge: 18000, think: ((cfg.think || {}).chat) || 'high' });   // GitHub 와 같은 생각 단계 → 같은 세가
     var at = stamp(), text = res.text, emoji = null, t;
     t = dTake(text, '반응'); text = t.text; if (t.got[0] && !/[0-9A-Za-z가-힣ㄱ-ㅎ]/.test(t.got[0])) emoji = t.got[0].split(/\s+/)[0];
     t = dTake(text, '선물'); text = t.text; var handed = t.got;
