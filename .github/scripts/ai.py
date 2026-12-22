@@ -359,6 +359,7 @@ def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_
                         time.sleep(8)
                         continue
                     if e.code in (500, 503):
+                        print(f'[붐빔] {model} · {name} · HTTP {e.code} → 다음 모델')
                         skip = True
                         break
                     if e.code in (401, 403):
@@ -366,7 +367,7 @@ def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_
                     break
                 except Exception as e:
                     errors.append(f'{model} · {name}: {type(e).__name__}')
-                    print(f'[느림/실패] {model} · {type(e).__name__} → 다음 모델')
+                    print(f'[느림/실패] {model} · {name} · {type(e).__name__} → 다음 모델')
                     skip = True
                     break
     if not _again and any(' 503' in e or 'Timeout' in e for e in errors):      # 구글이 붐비는 중 → 30초 쉬고 한 바퀴 더
