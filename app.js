@@ -816,7 +816,7 @@
 
   // ---------------------------------------------------------------- 타임라인 (공계 · 비계 · 내 계정)
   //   timeline.json 이 있는 앱에서만 탭이 생김. 글은 data/chat.json 의 feed 칸 (암호화).
-  var TL = null, tlView = 'official', tlOpen = null, tlTimer = null, tlTrend = null, tlQuery = '';
+  var TL = null, tlView = 'official', tlOpen = null, tlTimer = null, tlTrend = null, tlQuery = '', tlDetail = null;
   var FAN_E = ['🐰', '🌙', '🐱', '🍰', '🦊', '🌸', '🐻', '⭐', '🍓', '🐶', '🫧', '🎀'];
   fetch('timeline.json', { cache: 'no-cache' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
     if (!j) return;
@@ -834,13 +834,13 @@
       $('.bar', sec).insertBefore(bell, $('#tlNew', sec));
       var sb = document.createElement('button'); sb.className = 'ico'; sb.id = 'tlSearchBtn'; sb.setAttribute('aria-label', '검색'); sb.textContent = '🔍';
       $('.bar', sec).insertBefore(sb, bell);
-      sb.onclick = function () { tlView = 'search'; tlTrend = null; renderFeed(); $('#tlBody').scrollTop = 0; };
+      sb.onclick = function () { tlView = 'search'; tlTrend = null; tlDetail = null; renderFeed(); $('#tlBody').scrollTop = 0; };
       bell.onclick = openSnsSet;
       var fab = document.createElement('button'); fab.className = 'tl-fab'; fab.id = 'tlFab'; fab.setAttribute('aria-label', '글쓰기'); fab.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
       fab.onclick = function () { writePost(); }; sec.appendChild(fab);
       setTimeout(function () { goTab('tabFeed'); }, 0);
     }
-    $$('.tl-seg button', sec).forEach(function (x) { x.onclick = function () { if (tlView === 'search') $('#tlBody').innerHTML = ''; tlView = x.dataset.tl; tlOpen = null; tlTrend = null; renderFeed(); $('#tlBody').scrollTop = 0; }; });
+    $$('.tl-seg button', sec).forEach(function (x) { x.onclick = function () { if (tlView === 'search') $('#tlBody').innerHTML = ''; tlDetail = null; tlView = x.dataset.tl; tlOpen = null; tlTrend = null; renderFeed(); $('#tlBody').scrollTop = 0; }; });
     $('#tlNew').onclick = async function () {
       if (busyWith('feedpost') || busyWith('feed') || D_FEED_BUSY) return toast('이미 불러오는 중이에요');
       toast(aiName() + iga(aiName()) + ' 글 쓰는 중…' + (directOn('feed') ? '' : ' (30초~1분)'), 2500);
@@ -948,23 +948,27 @@
     var list = feedList(), loading = busyWith('feedpost') || (D_FEED_BUSY && !(store.feed || []).some(waitingOn)) || (busyWith('feed') && !(store.feed || []).some(waitingOn));
 
 
-    var h = '<div class="tl-prof">' + tlAv(tlView) + '<div class="tl-pn">' + tlName(tlView).replace('<em class="tl-me">나</em>', '') + '</div>' +
+    var dp = tlDetail && (store.feed || []).filter(function (x) { return x.id === tlDetail; })[0];
+    if (tlDetail && !dp) tlDetail = null;
+    if (dp) list = [dp];        // 글 하나 크게 + 답글 (트위터 글 상세)
+    var h = dp ? '<div class="tw-trhd tw-dhd"><button class="ico" data-dback="1" aria-label="뒤로">←</button><div><b>게시물</b></div></div>' : '<div class="tl-prof">' + tlAv(tlView) + '<div class="tl-pn">' + tlName(tlView).replace('<em class="tl-me">나</em>', '') + '</div>' +
       (tlView !== 'mine' && acc(tlView).handle ? '<button class="tl-pbtn" data-at="1">@ 멘션</button>' : '') + (SNS ? '' : '<button class="tl-pbtn" data-pic="1">📷 프사</button>' + (cfg['tl_av_' + tlView] ? '<button class="tl-pbtn" data-picdel="1">기본</button>' : '')) + '</div>';
-    h += loading ? '<p class="tl-load">✨ ' + esc(aiName()) + iga(aiName()) + ' 새 글을 쓰는 중…</p>' : '';
+    if (!dp) h += loading ? '<p class="tl-load">✨ ' + esc(aiName()) + iga(aiName()) + ' 새 글을 쓰는 중…</p>' : '';
     if (!list.length) h += '<p class="empty" style="margin-top:28%">' + (tlView === 'mine' ? '아직 내 글이 없어요<br>' + (SNS ? '오른쪽 아래 ＋' : '✏️') + '를 눌러 글을 써 보세요' : '아직 글이 없어요<br>✨를 누르면 새 글을 불러와요') + '</p>';
     list.forEach(function (p) {
-      var cms = p.comments || [], open = tlOpen === p.id || cms.length <= 6;
-      var shown = open ? cms : cms.slice(0, 3);
+      var cms = p.comments || [], open = true;
+      var shown = dp ? cms : [];          // 목록에선 답글 숨김 → 글을 누르면 상세에서 다 보여 줌
       var likes = (p.by === 'secret' ? 0 : (p.likes || 0)) + (p.liked_me ? 1 : 0) + (p.liked_ai ? 1 : 0);      // 비계는 하트랑만: 남의 마음은 없음
       var plainRt = p.rt && !dCleanRt(p.text, p.rt), more = false;     // 본 글 밑엔 줄 없이 구분선
       var col = function (av, line) { return '<div class="tw-col">' + av + (line ? '<i class="tw-line"></i>' : '') + '</div>'; };
-      h += '<article class="tl-post tw' + (p.rt ? ' has-rt' : '') + '" data-pid="' + esc(p.id) + '">' +
+      h += '<article class="tl-post tw' + (p.rt ? ' has-rt' : '') + (dp ? ' detail' : '') + '" data-pid="' + esc(p.id) + '">' +
         (plainRt ? '<div class="tl-rtby">' + TW_ICON.rt + ' ' + esc(acc(p.by).name) + '님이 재게시함</div>' : '') +
         '<div class="tw-row">' +
         (plainRt ? col(tlAv('fan', p.rt), more) + '<div class="tl-main"><div class="tl-nm">' + tlName('fan', p.rt) + '<span> · ' + esc(tlAgo(p.at)) + '</span></div><div class="tl-tx">' + esc(p.rt.text) + '</div>' + trPart(p.id + ':rt', p.rt.ko)
           : col(tlAv(p.by), more) + '<div class="tl-main"><div class="tl-nm">' + tlName(p.by) + '<span> · ' + esc(tlAgo(p.at)) + '</span></div>' +
             '<div class="tl-tx">' + tlText(p.rt ? dCleanRt(p.text, p.rt) : p.text) + '</div>' + trPart(p.id, p.ko) +
             (p.rt ? '<div class="tl-quote"><div class="tl-nm">' + tlAv('fan', p.rt) + tlName('fan', p.rt) + '</div><div class="tl-tx">' + esc(p.rt.text) + '</div>' + trPart(p.id + ':rt', p.rt.ko) + '</div>' : '')) +
+        (dp ? '<div class="tw-when">' + esc(twWhen(p.at)) + '</div>' : '') +
         '<div class="tl-act"><button data-cm="1" aria-label="댓글">' + TW_ICON.reply + '<span>' + (cms.length || '') + '</span></button>' +
         '<button class="tw-off" aria-hidden="true" tabindex="-1">' + TW_ICON.rt + '</button>' +
         '<button data-like="1" class="' + (p.liked_me ? 'on' : '') + '" aria-label="마음">' + (p.liked_me ? TW_ICON.heartOn : TW_ICON.heart) + '<span>' + (likes ? shortNum(likes) : '') + '</span></button>' +
@@ -1055,6 +1059,7 @@
     var tb = e.target.closest('[data-tr]');
     if (tb) { trOpen[tb.dataset.tr] = !trOpen[tb.dataset.tr]; return renderFeed(); }
     if (e.target.closest('[data-at]')) return writePost('@' + hNorm(acc(tlView).handle) + ' ');
+    if (e.target.closest('[data-dback]')) { tlDetail = null; renderFeed(); $('#tlBody').scrollTop = tlScroll; return; }
     var art = e.target.closest('.tl-post'); if (!art) return;
     var p = (store.feed || []).filter(function (x) { return x.id === art.dataset.pid; })[0]; if (!p) return;
     if (e.target.closest('[data-more]')) { tlOpen = p.id; return renderFeed(); }
@@ -1065,6 +1070,13 @@
     var rb = e.target.closest('[data-rep]');
     if (rb) return commentOn(p, (p.comments || []).filter(function (x) { return x.id === rb.dataset.rep; })[0]);
     if (e.target.closest('[data-cm]')) return commentOn(p);
+    if (!tlDetail && !e.target.closest('button, a, input')) { tlScroll = $('#tlBody').scrollTop; tlDetail = p.id; renderFeed(); $('#tlBody').scrollTop = 0; }
+  }
+  var tlScroll = 0;
+  function twWhen(at) {        // 오후 1:12 · 2026. 12. 22.
+    var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(at || ''); if (!m) return '';
+    var hh = +m[4], ap = hh < 12 ? '오전' : '오후', h12 = hh % 12 || 12;
+    return ap + ' ' + h12 + ':' + m[5] + ' · ' + m[1] + '. ' + (+m[2]) + '. ' + (+m[3]) + '.';
   }
   async function commentOn(p, to) {     // to: 답글 달 댓글 (그 사람 아이디를 앞에 붙여 줌)
     var h = to ? (to.by === 'official' || to.by === 'secret' ? hNorm(acc(to.by).handle) : hNorm(to.handle)) : '';
@@ -1082,7 +1094,7 @@
     var t = await ask({ title: pre ? '💗 내 계정에서 멘션 보내기' : '💗 내 계정에 글쓰기', text: aiName() + iga(aiName()) + ' 보고 좋아요나 댓글을 달아 줄 거예요.', input: pre || '', ok: '올리기' });
     t = (t || '').trim(); if (!t) return;
     var p = { id: uid('p'), by: 'mine', text: t, at: stamp(), comments: [] };
-    store.feed = (store.feed || []).concat([p]); if (!pre) tlView = 'mine'; renderFeed();
+    store.feed = (store.feed || []).concat([p]); if (!pre) { tlView = 'mine'; tlDetail = null; } renderFeed();
     try {
       await saveChat(function (d) { d.feed = d.feed || []; if (!d.feed.some(function (x) { return x.id === p.id; })) d.feed.push(p); }, '글쓰기');
       feedReplySoon();
