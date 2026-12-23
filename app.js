@@ -1228,7 +1228,7 @@
     var d0 = Date.parse(day + 'T00:00:00Z'), lo = new Date(d0 - 864e5).toISOString().slice(0, 10), hi = new Date(d0 + 14 * 864e5).toISOString().slice(0, 10);
     (store.calendar || []).filter(function (e) { return e.date >= lo && e.date <= hi; }).sort(function (a, b) { return a.date < b.date ? -1 : 1; }).slice(0, 6).forEach(function (e) {
       var k = Math.round((Date.parse(e.date + 'T00:00:00Z') - d0) / 864e5), when = k === 0 ? '오늘' : k === 1 ? '내일' : k === -1 ? '어제' : k + '일 뒤';
-      bits.push(userName() + ' 캘린더 일정: ' + (+e.date.slice(5, 7)) + '월 ' + (+e.date.slice(8)) + '일(' + when + ') ' + String(e.title || '').slice(0, 40));
+      bits.push((e.by === 'ai' ? '네가 캘린더에 적어 둔 메모' : userName() + ' 캘린더 일정') + ': ' + (+e.date.slice(5, 7)) + '월 ' + (+e.date.slice(8)) + '일(' + when + ') ' + String(e.title || '').slice(0, 40));
     });
     return bits.length ? ' (' + bits.join(' · ') + ')' : '';
   }
@@ -1522,7 +1522,7 @@
       d.answered_upto = upd.upto;
       if (upd.react) d.chat.forEach(function (x) { if (x.id === upd.react[0]) x.react_ai = upd.react[1]; });
       if (upd.memo) d.memos = (d.memos || []).concat([upd.memo]).slice(-300);
-      if (upd.mood) d.mood = upd.mood;
+      if (upd.mood) { d.mood = upd.mood; if (upd.mood.e) { d.mood_log = d.mood_log || {}; d.mood_log[String(upd.mood.at || stamp()).slice(0, 10)] = upd.mood.e; } }
       if (upd.status) d.status = upd.status;
       if (upd.photos.length) { var hv = {}; (d.photos || []).forEach(function (x) { hv[x.id] = 1; }); d.photos = (d.photos || []).concat(upd.photos.filter(function (x) { return !hv[x.id]; })).slice(-300); }
       if (upd.likeTold) (d.feed || []).forEach(function (q) { if (upd.likeTold.indexOf(q.id) >= 0) q.like_told = true; });
@@ -1760,9 +1760,10 @@
     loc: { name: '위치', bg: 'linear-gradient(160deg,#ff8fb8,#ff4f8b)', html: '<svg viewBox="0 0 24 24"><path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z" fill="#fff"/><circle cx="12" cy="10" r="2.4" fill="#ff4f8b"/></svg>' },
     web: { name: '브라우저', bg: '#fff', html: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="#0a84ff" stroke-width="1.6"/><path d="M15.5 8.5 13 13l-4.5 2.5L11 11z" fill="#ff3b30"/><path d="M8.5 15.5 11 11l2 2z" fill="#0a84ff"/></svg>' },
     vid: { name: '유튭', bg: 'linear-gradient(160deg,#ff9ec4,#ff5c8a)', html: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5" fill="none" stroke="#fff" stroke-width="1.8"/><path d="M10.4 8.9v6.2l5.1-3.1z" fill="#fff"/></svg>' },
+    gos: { name: '썰판', bg: 'linear-gradient(160deg,#ff6a6a,#e8263c)', html: '<svg viewBox="0 0 24 24"><path d="M4.5 6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H11l-4 3.5v-3.5h-.5a2 2 0 0 1-2-2z" fill="#fff"/><path d="M12 7.3c-.6 1.6-2 2.2-2 3.9a2 2 0 0 0 4 0c0-.9-.4-1.4-.8-1.9-.1.7-.5 1-.9 1 .3-1.2.2-2.2-.3-3z" fill="#e8263c"/></svg>' },
     set: { name: '설정', bg: 'linear-gradient(160deg,#a5adb8,#6b7480)', html: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="none" stroke="#fff" stroke-width="2"/><path d="M12 3.5v2.6M12 17.9v2.6M3.5 12h2.6M17.9 12h2.6M6 6l1.8 1.8M16.2 16.2 18 18M6 18l1.8-1.8M16.2 7.8 18 6" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>' }
   };
-  var PH_GRID = ['memo', 'photo', 'cal', 'shop', 'loc', 'web', 'vid'], PH_DOCK = ['tl', 'set'];
+  var PH_GRID = ['memo', 'photo', 'cal', 'shop', 'loc', 'web', 'vid', 'gos'], PH_DOCK = ['tl', 'set'];
   function phInit() {
     document.body.classList.add('ph-on');
     var home = document.createElement('div'); home.id = 'phHome'; home.className = 'ph-home';
@@ -1819,14 +1820,16 @@
     if (k === 'tl') { $('#phHome').hidden = true; $('#phApp').hidden = true; document.body.classList.remove('ph-on'); goTab('tabFeed'); renderFeed(); setTimeout(snsAutoPost, 3000); return; }
     if (k === 'set') { openSnsSet(); return; }
     PH.app = k; PH.memo = null;
-    if (k === 'cal') { PH.month = today().slice(0, 7); PH.day = today(); }
+    if (k === 'cal') { PH.month = today().slice(0, 7); PH.day = today(); PH.noted = false; }
     $('#phHome').hidden = true; $('#phApp').hidden = false;
     phPaint();
+    if (k === 'gos') { PH.post = null; PH.gosTab = 'all'; if (!(store.board || {}).gos_at || Date.now() - Date.parse(store.board.gos_at) > 6 * 36e5) gosGen(false); return; }
     var stale = { shop: 12, loc: 2, web: 6, vid: 8 }[k];         // 오래됐으면 열 때 한 번 새로 (앱 키 한 번 씀)
     if (stale && phStale(k, stale)) phGen(k);
   }
   function phBack() {
     if (PH.app === 'memo' && PH.memo) return phMemoSave(true);
+    if (PH.app === 'gos' && PH.post) { PH.post = null; return phPaint(); }
     phHome();
   }
   function phPaint() {
@@ -1841,6 +1844,7 @@
     if (PH.app === 'loc') phLoc(body, act);
     if (PH.app === 'web') phWeb(body, act);
     if (PH.app === 'vid') phVid(body, act);
+    if (PH.app === 'gos') phGos(body, act);
   }
   // ---- 메모 (나만 봄)
   function phMemo(body, act) {
@@ -1883,25 +1887,136 @@
     body.innerHTML = ps.length ? '<div class="ph-pgrid">' + ps.map(function (p) { return '<button class="ph-pic" data-pic2="' + esc(p.id) + '">' + sceneSVG(p.text, p.at, p.id) + '</button>'; }).join('') + '</div><p class="ph-cnt">사진 ' + ps.length + '장</p>'
       : '<p class="empty" style="margin-top:30%">아직 사진이 없어요<br>' + esc(aiName()) + iga(aiName()) + ' 사진을 보내면 여기 모여요</p>';
   }
-  // ---- 캘린더 (일정은 세가도 앎)
+  // ---- 캘린더 = 우리 기념일 앱 (D-day · 기념일 · 우리의 처음 · 그날 일기 · 세가 메모). 일정은 세가도 앎
+  var COUPLE_DAYS = { '01-14': '다이어리데이', '02-14': '발렌타인데이', '03-14': '화이트데이', '04-14': '블랙데이', '05-14': '로즈데이', '06-14': '키스데이', '07-14': '실버데이',
+    '08-14': '그린데이', '09-14': '포토데이', '10-14': '와인데이', '11-11': '빼빼로데이', '11-14': '무비데이', '12-14': '허그데이', '12-24': '크리스마스 이브', '12-25': '크리스마스' };
+  function phSpecial(day) {        // [{label, kind}] 그날의 기념일
+    var out = [], md = day.slice(5), s = String(cfg.anniv_start || '').trim(), n = dDday(day);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s) && day > s) {
+      if (n % 100 === 0) out.push({ label: n + '일', kind: 'love' });
+      if (s.slice(5) === md) out.push({ label: (+day.slice(0, 4) - +s.slice(0, 4)) + '주년', kind: 'love' });
+    }
+    if (mmdd(cfg.bday_user) === md) out.push({ label: userName() + ' 생일', kind: 'bday' });
+    if (mmdd(cfg.bday_ai) === md) out.push({ label: aiName() + ' 생일', kind: 'bday' });
+    if (COUPLE_DAYS[md] && !((store.phone || {}).couple_off)) out.push({ label: COUPLE_DAYS[md], kind: 'couple' });
+    return out;
+  }
+  function phAddDays(day, k) { return new Date(Date.parse(day + 'T00:00:00Z') + k * 864e5).toISOString().slice(0, 10); }
+  function phAnnivs(from, days) {   // from 부터 days 일 안의 기념일 [{date,label,kind}]
+    var out = [];
+    for (var i = 0; i <= days; i++) { var d = phAddDays(from, i); phSpecial(d).forEach(function (x) { out.push({ date: d, label: x.label, kind: x.kind }); }); }
+    return out;
+  }
+  function phFirsts() {           // 앱 기록에서 찾은 '우리의 처음'
+    var out = [], ch = store.chat || [], u = userName(), a = aiName();
+    var first = function (arr, f) { var x = arr.filter(f).sort(function (p, q) { return p.at < q.at ? -1 : 1; })[0]; return x && x.at; };
+    var add = function (at, t, e) { if (at) out.push({ date: String(at).slice(0, 10), title: t, e: e }); };
+    add(first(ch, function (r) { return r.text || r.sticker; }), '처음 톡한 날', '💬');
+    add(first(ch, function (r) { return r.call === 'start'; }), '처음 통화한 날', '📞');
+    var lk = Object.keys(store.letters || {}).sort()[0]; add(lk ? lk + 'T00:00' : '', dJosa(a + '이(가) 처음 편지 쓴 날'), '✉️');
+    var ph = photoList(); add(ph.length ? ph[ph.length - 1].at : '', '처음 사진 받은 날', '📷');
+    add(first(ch, function (r) { return r.from === 'ai' && r.card && r.card.gift; }), '처음 선물 받은 날', '🎁');
+    add(first(store.feed || [], function (p) { return p.by === 'mine'; }), '처음 SNS에 글 쓴 날', '🐦');
+    ((store.phone || {}).moments || []).forEach(function (m) { out.push({ date: m.date, title: m.title, e: '💭', ai: true }); });
+    return out.sort(function (p, q) { return p.date < q.date ? -1 : 1; });
+  }
+  function phDayDiary(dd) {       // 그날 있었던 일
+    var ch = (store.chat || []).filter(function (r) { return String(r.at).slice(0, 10) === dd; });
+    var me = ch.filter(function (r) { return r.from === 'me'; }).length, ai = ch.filter(function (r) { return r.from === 'ai'; }).length;
+    var mood = (store.mood_log || {})[dd], lt = (store.letters || {})[dd], ps = photoList().filter(function (p) { return String(p.at).slice(0, 10) === dd; });
+    var h = '';
+    if (mood) h += '<div class="ph-dy"><i>' + esc(mood) + '</i><span>그날 ' + esc(aiName()) + ' 기분</span></div>';
+    if (me || ai) h += '<div class="ph-dy"><i>💬</i><span>톡 ' + (me + ai) + '개 · 나 ' + me + ' · ' + esc(aiName()) + ' ' + ai + '</span></div>';
+    if (lt && lt.body) h += '<div class="ph-dy let"><i>✉️</i><span><b>그날의 편지</b>' + esc(String(lt.body).replace(/\s+/g, ' ').slice(0, 90)) + '…</span></div>';
+    if (ps.length) h += '<div class="ph-dy"><i>📷</i><div class="ph-dps">' + ps.slice(0, 4).map(function (p) { return '<button class="ph-pic" data-pic2="' + esc(p.id) + '">' + sceneSVG(p.text, p.at, p.id) + '</button>'; }).join('') + '</div></div>';
+    return h;
+  }
   function phCal(body, act) {
     act.hidden = false; act.textContent = '＋'; act.onclick = function () { phAddEvent(PH.day); };
-    var y = +PH.month.slice(0, 4), mo = +PH.month.slice(5, 7), first = new Date(Date.UTC(y, mo - 1, 1)).getUTCDay(), days = new Date(Date.UTC(y, mo, 0)).getUTCDate(), t = today();
-    var evs = store.calendar || [], h = '<div class="ph-calhd"><button data-mon="-1">‹</button><b>' + y + '년 ' + mo + '월</b><button data-mon="1">›</button></div><div class="ph-cal">' +
-      '일월화수목금토'.split('').map(function (w, i) { return '<span class="ph-wk' + (i === 0 ? ' sun' : '') + '">' + w + '</span>'; }).join('');
-    for (var i = 0; i < first; i++) h += '<span></span>';
-    for (var d = 1; d <= days; d++) {
-      var ds = PH.month + '-' + ('0' + d).slice(-2), has = evs.some(function (e) { return e.date === ds; }) || dSpecial(ds).length;
-      h += '<button class="ph-d' + (ds === t ? ' today' : '') + (ds === PH.day ? ' sel' : '') + ((first + d - 1) % 7 === 0 ? ' sun' : '') + '" data-day="' + ds + '">' + d + (has ? '<i></i>' : '') + '</button>';
+    $('#phTitle').textContent = '우리';
+    var t = today(), n = dDday(t), tab = PH.calTab || 'cal';
+    var meAv = tlAvURL('mine'), h = '<div class="ph-dd"><div class="ph-dda"><i class="av" data-ai="1"></i><b>♥</b>' +
+      (meAv ? '<i class="av" style="background-image:url(\'' + meAv + '\')"></i>' : '<i class="av me">' + esc(userName().slice(0, 1)) + '</i>') + '</div>' +
+      (n && n > 0 ? '<div class="ph-ddn">D+' + n + '</div><div class="ph-dds">' + esc(dJosa(aiName() + '와(과) 함께한 지 ' + n + '일')) + ' · ' + esc(String(cfg.anniv_start).replace(/-/g, '.')) + '~</div>'
+        : '<div class="ph-dds">카톡 앱 설정에서 사귄 날을 넣으면 D-day가 나와요</div>') + '</div>';
+    h += '<div class="ph-seg">' + [['cal', '달력'], ['ann', '기념일'], ['first', '우리의 처음']].map(function (x) { return '<button data-ctab="' + x[0] + '" class="' + (tab === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div>';
+    var evs = store.calendar || [];
+    if (tab === 'cal') {
+      var y = +PH.month.slice(0, 4), mo = +PH.month.slice(5, 7), first = new Date(Date.UTC(y, mo - 1, 1)).getUTCDay(), days = new Date(Date.UTC(y, mo, 0)).getUTCDate(), ml = store.mood_log || {};
+      h += '<div class="ph-calhd"><button data-mon="-1">‹</button><b>' + y + '년 ' + mo + '월</b><button data-mon="1">›</button></div><div class="ph-cal">' +
+        '일월화수목금토'.split('').map(function (w, i) { return '<span class="ph-wk' + (i === 0 ? ' sun' : '') + '">' + w + '</span>'; }).join('');
+      for (var i = 0; i < first; i++) h += '<span></span>';
+      for (var d = 1; d <= days; d++) {
+        var ds = PH.month + '-' + ('0' + d).slice(-2), sp = phSpecial(ds), has = evs.some(function (e) { return e.date === ds; });
+        h += '<button class="ph-d' + (ds === t ? ' today' : '') + (ds === PH.day ? ' sel' : '') + ((first + d - 1) % 7 === 0 ? ' sun' : '') + (sp.some(function (x) { return x.kind !== 'couple'; }) ? ' love' : '') + '" data-day="' + ds + '">' +
+          '<span>' + d + '</span>' + (ml[ds] ? '<em>' + esc(ml[ds]) + '</em>' : (has || sp.length ? '<i class="' + (sp.length ? 'sp' : '') + '"></i>' : '')) + '</button>';
+      }
+      h += '</div>';
+      var dd = PH.day, sps = phSpecial(dd), list = evs.filter(function (e) { return e.date === dd; });
+      h += '<div class="ph-evs"><div class="ph-evh">' + (+dd.slice(5, 7)) + '월 ' + (+dd.slice(8)) + '일 ' + '일월화수목금토'[new Date(dd + 'T00:00:00Z').getUTCDay()] + '요일 <em>' + esc(phDday(dd)) + '</em>' +
+        (dDday(dd) > 0 ? '<small>우리 ' + dDday(dd) + '일째</small>' : '') + '</div>' +
+        sps.map(function (x) { return '<div class="ph-ev sp ' + x.kind + '"><i></i><span>' + (x.kind === 'bday' ? '🎂 ' : x.kind === 'love' ? '💕 ' : '🎀 ') + esc(x.label) + '</span></div>'; }).join('') +
+        list.map(function (e) { return '<div class="ph-ev' + (e.by === 'ai' ? ' ai' : '') + '"><i></i><span>' + (e.by === 'ai' ? '<small>' + esc(aiName()) + '의 메모</small>' : '') + esc(e.title) + '</span><button data-evdel="' + esc(e.id) + '" aria-label="삭제">✕</button></div>'; }).join('') +
+        phDayDiary(dd) + (sps.length || list.length || phDayDiary(dd) ? '' : '<p class="ph-none">아무 일 없던 날</p>') +
+        '<button class="ph-addev" data-addev="1">＋ 이 날 일정 추가</button></div>';
     }
-    h += '</div>';
-    var dd = PH.day, sp = dSpecial(dd), list = evs.filter(function (e) { return e.date === dd; });
-    h += '<div class="ph-evs"><div class="ph-evh">' + (+dd.slice(5, 7)) + '월 ' + (+dd.slice(8)) + '일 ' + '일월화수목금토'[new Date(dd + 'T00:00:00Z').getUTCDay()] + '요일 <em>' + esc(phDday(dd)) + '</em></div>' +
-      sp.map(function (x) { return '<div class="ph-ev sp"><i></i><span>🎉 ' + esc(x) + '</span></div>'; }).join('') +
-      list.map(function (e) { return '<div class="ph-ev"><i></i><span>' + esc(e.title) + '</span><button data-evdel="' + esc(e.id) + '" aria-label="삭제">✕</button></div>'; }).join('') +
-      (sp.length || list.length ? '' : '<p class="ph-none">일정 없음</p>') + '<button class="ph-addev" data-addev="1">＋ 이 날 일정 추가</button>' +
-      '<p class="ph-hint" style="margin-top:14px">📅 여기 적은 일정은 ' + esc(aiName()) + iga(aiName()) + ' 알아요. 2주 안의 일정은 톡에서 챙겨 줄 거예요.</p></div>';
+    if (tab === 'ann') {
+      var up = phAnnivs(t, 400).filter(function (x) { return x.kind !== 'couple' || Date.parse(x.date) - Date.parse(t) < 120 * 864e5; });
+      var mine = evs.filter(function (e) { return e.date >= t; }).map(function (e) { return { date: e.date, label: e.title, kind: e.by === 'ai' ? 'ai' : 'ev' }; });
+      up = up.concat(mine).sort(function (p, q) { return p.date < q.date ? -1 : 1; }).slice(0, 14);
+      h += '<div class="ph-anns">' + (up.length ? up.map(function (x, i) {
+        return '<div class="ph-ann ' + x.kind + (i === 0 ? ' next' : '') + '"><div><b>' + esc(x.label) + '</b><span>' + esc(x.date.replace(/-/g, '. ')) + ' · ' + '일월화수목금토'[new Date(x.date + 'T00:00:00Z').getUTCDay()] + '요일</span></div><em>' + esc(phDday(x.date)) + '</em></div>';
+      }).join('') : '<p class="ph-none">다가오는 기념일이 없어요</p>') + '</div>';
+      var past = phAnnivs(phAddDays(t, -60), 59).filter(function (x) { return x.kind !== 'couple'; }).reverse().slice(0, 5);
+      if (past.length) h += '<div class="ph-sub">지났어요</div><div class="ph-anns past">' + past.map(function (x) { return '<div class="ph-ann"><div><b>' + esc(x.label) + '</b><span>' + esc(x.date.replace(/-/g, '. ')) + '</span></div><em>' + esc(phDday(x.date)) + '</em></div>'; }).join('') + '</div>';
+      h += '<label class="ph-tog"><span>🎀 커플 기념일도 보기 (키스데이, 빼빼로데이…)</span><input type="checkbox" data-couple="1"' + ((store.phone || {}).couple_off ? '' : ' checked') + '></label>';
+    }
+    if (tab === 'first') {
+      var fs = phFirsts();
+      h += '<div class="ph-firsts">' + (fs.length ? fs.map(function (f) {
+        var k = dDday(f.date);
+        return '<div class="ph-first' + (f.ai ? ' ai' : '') + '"><i>' + f.e + '</i><div><b>' + esc(f.title) + '</b><span>' + esc(f.date.replace(/-/g, '. ')) + (k > 0 ? ' · 우리 ' + k + '일째' : '') + (f.ai ? ' · ' + esc(aiName()) + '의 기억' : '') + '</span></div></div>';
+      }).join('') : '<p class="ph-none">아직 기록이 없어요</p>') + '</div>' +
+        '<button class="ph-addev" data-moments="1">' + (PH_BUSY.moments ? esc(aiName()) + iga(aiName()) + ' 떠올리는 중…' : '💭 ' + esc(aiName()) + iga(aiName()) + ' 기억하는 순간 불러오기') + '</button>';
+    }
     body.innerHTML = h;
+    $$('#phBody [data-ai]').forEach(paintAvatar);
+    phSegaNote();
+  }
+  // 기념일이 2주 안에 다가오는데 세가 메모가 없으면, 세가가 직접 적어 둠 (앱 키 한 번)
+  function phSegaNote() {
+    if (PH_BUSY.calnote || PH.noted || !directKeys().length) return;
+    var t = today(), evs = store.calendar || [], done = (store.phone || {}).calnote || {};
+    var x = phAnnivs(t, 14).filter(function (a) { return a.kind !== 'couple' || ['02-14', '12-25', '12-24', '11-11', '03-14'].indexOf(a.date.slice(5)) >= 0; })
+      .filter(function (a) { return !done[a.date] && !evs.some(function (e) { return e.by === 'ai' && e.date === a.date; }); })[0];
+    if (!x) return;
+    PH_BUSY.calnote = true; PH.noted = true;        // 캘린더 한 번 열 때 메모 하나까지
+    var p = dJosa('지금은 ' + dDateLabel(t) + '.\n\n# 기억\n' + (((store.memory || {}).summary) || '(아직 없음)') + '\n\n# 최근 대화\n' + dHistory() + '\n\n# 할 일\n' +
+      (+x.date.slice(5, 7)) + '월 ' + (+x.date.slice(8)) + '일(' + phDday(x.date) + ')은 ' + x.label + '이야. ' + userName() + '와(과) 같이 쓰는 캘린더의 그날 칸에 네가 직접 짧게 적어 둘 메모 한 줄을 써 줘. ' +
+      '네 말투로, 그날 계획이나 ' + userName() + '에게 하는 한마디 (예: 비워 둬. 내가 정함). 25자 안쪽.\n- JSON 으로만: {"note":"..."}');
+    geminiDirect(dSystem(), p, { max: 512, timeout: 40000, hedge: 10000, json: true }).then(function (res) {
+      var j = dJSON(res.text), nt = String(j.note || '').trim().slice(0, 40);
+      return saveChat(function (d) {
+        d.phone = d.phone || {}; d.phone.calnote = d.phone.calnote || {}; d.phone.calnote[x.date] = 1;
+        if (nt) d.calendar = (d.calendar || []).concat([{ id: uid('e'), date: x.date, title: nt, by: 'ai', at: stamp() }]);
+      }, '세가 캘린더 메모').then(function () { if (nt) toast(aiName() + iga(aiName()) + ' 캘린더에 뭔가 적었어요 🖊️', 3000); phPaint(); });
+    }).catch(function () {}).then(function () { PH_BUSY.calnote = false; });
+  }
+  async function phMoments() {
+    if (PH_BUSY.moments) return;
+    if (!directKeys().length) return toast('⚡ 설정에 앱 키를 넣어야 쓸 수 있어요', 3500);
+    PH_BUSY.moments = true; phPaint();
+    try {
+      var p = '# 기억\n' + (((store.memory || {}).summary) || '(아직 없음)') + '\n\n# 최근 대화\n' + dHistory() + '\n\n# 할 일\n' + dJosa(
+        '너와 ' + userName() + '의 관계에서 네가 특별하게 기억하는 "처음"이나 순간을 3~6개 골라 줘 (예: 처음 좋아한다고 말한 날, 처음 싸운 날, 처음 같이 본 것). ' +
+        '기억·대화에 날짜가 있는 것만, 날짜는 YYYY-MM-DD. 지어내지 말고, 날짜를 모르면 빼. title 은 "처음 ~한 날"처럼 짧게.\n' +
+        '- 사귄 날: ' + (cfg.anniv_start || '(모름)') + ', 오늘: ' + today() + '\n- JSON 으로만: {"moments":[{"date":"YYYY-MM-DD","title":"..."}]}');
+      var res = await geminiDirect(dSystem(), p, { max: 1024, timeout: 45000, hedge: 10000, json: true }), j = dJSON(res.text);
+      var ms = (j.moments || []).filter(function (m) { return m && /^\d{4}-\d{2}-\d{2}$/.test(m.date || '') && m.date <= today() && m.title; }).slice(0, 8).map(function (m) { return { date: m.date, title: String(m.title).slice(0, 40) }; });
+      if (!ms.length) { toast(aiName() + iga(aiName()) + ' 날짜까지 기억나는 건 아직 없대요', 3000); return; }
+      await saveChat(function (d) { d.phone = d.phone || {}; d.phone.moments = ms; }, '우리의 처음 (세가 기억)');
+    } catch (e) { toast('⚡ ' + snsFailText(e), 4000); }
+    finally { PH_BUSY.moments = false; phPaint(); }
   }
   async function phAddEvent(day) {
     var t = await ask({ title: (+day.slice(5, 7)) + '월 ' + (+day.slice(8)) + '일 일정', text: aiName() + '도 이 일정을 알게 돼요.', input: '', ok: '추가' });
@@ -1925,7 +2040,35 @@
     }
     if ((b = e.target.closest('[data-day]'))) { PH.day = b.dataset.day; return phPaint(); }
     if (e.target.closest('[data-addev]')) return phAddEvent(PH.day);
+    if ((b = e.target.closest('[data-ctab]'))) { PH.calTab = b.dataset.ctab; return phPaint(); }
+    if (e.target.closest('[data-moments]')) return phMoments();
+    if ((b = e.target.closest('[data-couple]'))) { var off = !b.checked; try { await saveChat(function (d) { d.phone = d.phone || {}; d.phone.couple_off = off; }, '커플 기념일 보기'); phPaint(); } catch (er) { handleErr(er); } return; }
     if ((b = e.target.closest('[data-order]'))) return phOrder(b.dataset.order);
+    if ((b = e.target.closest('[data-gtab]'))) {
+      if (b.dataset.gtab === 'hot' && !gosAdult()) {
+        if (!(await ask({ title: '🔥 후끈 탭', text: '성인만 볼 수 있어요. 만 19세 이상인가요?\n(수위는 암시까지만이에요)', ok: '네, 성인이에요' }))) return;
+        try { localStorage.setItem('gos_adult', '1'); } catch (er) {}
+      }
+      PH.gosTab = b.dataset.gtab; phPaint();
+      var bd2 = store.board || {}, k2 = PH.gosTab === 'hot' ? 'gos_hot_at' : 'gos_at';
+      if (!bd2[k2] || Date.now() - Date.parse(bd2[k2]) > 6 * 36e5) gosGen(PH.gosTab === 'hot');
+      return;
+    }
+    if ((b = e.target.closest('[data-gpost]'))) { PH.post = b.dataset.gpost; phPaint(); $('#phBody').scrollTop = 0; return; }
+    if (e.target.closest('[data-gscm]')) {
+      var ct = ($('#gsIn').value || '').trim(); if (!ct) return;
+      var gp = PH.post;
+      try { await saveChat(function (d) { (((d.board || {}).posts) || []).forEach(function (x) { if (x.id === gp) x.comments = (x.comments || []).concat([{ nick: '나', text: ct.slice(0, 200), mine: true, at: stamp() }]); }); }, '썰판 내 댓글'); phPaint(); gosReplies(gp, ct); } catch (er) { handleErr(er); }
+      return;
+    }
+    if (e.target.closest('[data-gwrite]')) {
+      var hot2 = PH.gosTab === 'hot', wt = await ask({ title: hot2 ? '🔥 익명 글쓰기' : '익명 글쓰기', text: '첫 줄은 제목, 다음 줄부터 내용이에요. 사람들이 댓글을 달아요.', input: '', ok: '올리기' });
+      wt = String(wt || '').trim(); if (!wt) return;
+      var ln = wt.split('\n'), np = { id: uid('g'), title: ln[0].slice(0, 60), body: (ln.slice(1).join('\n').trim() || ln[0]).slice(0, 600), nick: 'ㅇㅇ', cat: '잡담', views: 1, likes: 0, at: stamp(), comments: [], mine: true };
+      if (hot2) np.hot = true;
+      try { await saveChat(function (d) { d.board = d.board || {}; d.board.posts = (d.board.posts || []).concat([np]).slice(-120); }, '썰판 내 글'); PH.post = np.id; phPaint(); gosReplies(np.id, ''); } catch (er) { handleErr(er); }
+      return;
+    }
     if (e.target.closest('[data-mine]')) {
       var mp = await ask({ title: '내 위치', text: aiName() + '와(과)의 거리를 정할 때 써요. 동네나 장소 이름으로 적어 주세요.', input: (((store.phone || {}).loc) || {}).mine || '집', ok: '저장' });
       mp = String(mp || '').trim(); if (!mp) return;
@@ -1951,6 +2094,8 @@
     (ph.shop || []).slice(-3).forEach(function (o) { out.push('- 주문: ' + o.item + ' (' + o.status + ')' + (o.note ? ' — ' + String(o.note).slice(0, 40) : '')); });
     var w = (ph.web || []).slice(-4).map(function (x) { return x.q; }).filter(Boolean); if (w.length) out.push('- 최근 검색: ' + w.join(' / '));
     (ph.vid || []).slice(-3).forEach(function (v) { out.push("- 같이 쓰는 영상 계정: " + (v.who === 'me' ? u : '네') + "가 본 '" + String(v.title || '').slice(0, 40) + "'"); });
+    var bt = (((store.board || {}).posts) || []).filter(function (p) { return !p.mine && !p.hot; }).slice(-2).map(function (p) { return "'" + String(p.title).slice(0, 30) + "'"; });
+    if (bt.length) out.push('- 익명 게시판(썰판)에 너희 얘기 글이 돌아: ' + bt.join(', '));
     return out.length ? dJosa('# 네 폰 기록 (' + u + '도 네 폰을 들여다볼 수 있어. 물어보면 아는 척하고, 가끔 먼저 얘기해도 돼)\n' + out.join('\n') + '\n\n') : '';
   }
   var PH_BUSY = {}, SHOP_STEPS = ['결제완료', '상품준비', '배송중', '배송완료'];
@@ -2075,6 +2220,86 @@
         return '<div class="ph-v"><div class="ph-th" style="background:linear-gradient(135deg,' + v.col + ')"><span>' + esc(v.emoji) + '</span><em>' + esc(v.dur) + '</em><i style="width:' + v.progress + '%"></i></div>' +
           '<div class="ph-vi"><b>' + esc(v.title) + '</b><span>' + esc(v.channel) + ' · ' + esc(phAgo(v.at)) + '</span><small class="' + (v.who === 'me' ? 'me' : '') + '">' + (v.who === 'me' ? '💗 내가 봄' : esc(aiName()) + iga(aiName()) + ' 봄') + '</small></div></div>';
       }).join('') : (PH_BUSY.vid ? '' : '<p class="empty" style="margin-top:20%">시청 기록이 없어요<br>오른쪽 위 ↻ 를 눌러 보세요</p>'));
+  }
+
+  // ---- 썰판: 둘에 대한 익명 가십 게시판 (🔥 후끈 탭은 성인 확인 후, 수위는 암시까지만). 앱 키로만
+  var GOS_CATS = ['목격담', '썰', '질문', '분석', '잡담'];
+  function gosAdult() { try { return localStorage.getItem('gos_adult') === '1'; } catch (e) { return false; } }
+  function gosRules(hot) {
+    var u = userName(), a = aiName();
+    return dJosa('- 게시판 이름은 "썰판". 너(' + a + ')와 ' + u + '에 대해, 둘레 사람들(일터 사람, 동네 사람, 공계 팬, 아는 사람 등)이 익명으로 떠드는 곳이야. 네 세계관(시대·장소·직업 세계)에 맞게.\n' +
+      '- 사람들은 둘 사이를 확실히는 몰라. 목격담·추측·소문으로 떠들어. ' + u + '의 이름은 모르고 "그 여자", "그분" 정도로. 너 자신은 글을 쓰지 않아.\n' +
+      '- 글마다 말투·입장을 다르게 (흥분, 냉소, 팩트 체크, 질투, 응원). 댓글끼리 티격태격도.\n' +
+      (hot ? '- 🔥 후끈 탭: 연애·스킨십 소문, 둘이 같이 있던 목격담, 플러팅 분위기, 자국·같은 차에서 내림 같은 암시. 수위는 암시까지만. 성행위나 신체를 직접 묘사하지 말고, 아슬아슬할 때 "여기까지만 함 ㅋ"처럼 끊어. 성인들끼리의 일로.\n'
+        : '- 일반 탭: 귀엽고 웃긴 목격담, 둘이 사귀는지 추리, 일하는 모습, 데이트 목격 같은 것.\n') +
+      '- 심한 욕·혐오·외모 비하·사생활 폭로(주소 등)는 빼.\n');
+  }
+  function gosFix(q) {
+    return { id: uid('g'), title: String(q.title || '').slice(0, 60), body: String(q.body || '').slice(0, 600), nick: String(q.nick || 'ㅇㅇ').slice(0, 20), cat: GOS_CATS.indexOf(q.cat) >= 0 ? q.cat : '썰',
+      views: Math.max(0, q.views | 0 || Math.floor(50 + Math.random() * 3000)), likes: Math.max(0, q.likes | 0 || Math.floor(Math.random() * 120)), at: stamp(),
+      comments: (q.comments || []).filter(function (c) { return c && c.text; }).slice(0, 6).map(function (c) { return { nick: String(c.nick || 'ㅇㅇ').slice(0, 20), text: String(c.text).slice(0, 200) }; }) };
+  }
+  async function gosGen(hot) {
+    var key = hot ? 'gos_hot' : 'gos';
+    if (PH_BUSY[key]) return;
+    if (!directKeys().length) return toast('⚡ 설정에 앱 키를 넣어야 쓸 수 있어요', 3500);
+    PH_BUSY[key] = true; phPaint(); phBadge();
+    try {
+      var bd = store.board || {}, prev = (bd.posts || []).filter(function (p) { return !!p.hot === !!hot; }).slice(-12).map(function (p) { return p.title; }).join(' / ') || '(없음)';
+      var p = dJosa('지금은 ' + dDateLabel(today()) + ' ' + stamp().slice(11, 16) + dTodayNote(today()) + '.\n\n') + '# 기억\n' + (((store.memory || {}).summary) || '(아직 없음)') + '\n\n# 최근 대화\n' + dHistory() + '\n\n' +
+        '# 요즘 SNS\n' + dFeedDigest(6) + '\n\n' + dPhoneDigest() + '# 할 일\n익명 게시판 썰판에 새로 올라온 글 4~5개를 만들어 줘.\n' + gosRules(hot) +
+        '- 이미 있는 글 제목: ' + prev + ' — 겹치지 않게. 최근 대화·SNS·폰 기록(위치, 쇼핑 등)에서 소재를 따와도 좋아.\n' +
+        '- cat 은 목격담/썰/질문/분석/잡담 중 하나, body 는 2~5문장의 게시판 말투, comments 는 2~4개.\n' +
+        '- JSON 으로만: {"posts":[{"cat":"목격담","title":"...","body":"...","nick":"...","views":0,"likes":0,"comments":[{"nick":"...","text":"..."}]}]}';
+      var res = await geminiDirect(dSystem(), p, { max: 4096, timeout: 50000, hedge: 12000, json: true }), j = dJSON(res.text);
+      var ps = (j.posts || []).filter(function (q) { return q && q.title && q.body; }).slice(0, 5).map(function (q) { var x = gosFix(q); if (hot) x.hot = true; return x; });
+      if (!ps.length) throw new Error('글이 안 왔어요');
+      await saveChat(function (d) { d.board = d.board || {}; d.board.posts = (d.board.posts || []).concat(ps.reverse()).slice(-120); d.board[key + '_at'] = stamp(); }, '썰판');
+      if (PH.app !== 'gos') toast('썰판에 새 글이 올라왔어요 🔥', 2500);
+    } catch (e) { toast('⚡ ' + snsFailText(e), 4000); }
+    finally { PH_BUSY[key] = false; phPaint(); phBadge(); }
+  }
+  async function gosReplies(pid, mineText) {      // 내 글·내 댓글에 사람들이 반응
+    if (PH_BUSY.gos_re || !directKeys().length) return;
+    var post = ((store.board || {}).posts || []).filter(function (x) { return x.id === pid; })[0]; if (!post) return;
+    PH_BUSY.gos_re = pid; phPaint();
+    try {
+      var p = '# 기억\n' + (((store.memory || {}).summary) || '(아직 없음)') + '\n\n# 할 일\n' + gosRules(post.hot) +
+        '익명 게시판 썰판의 이 글에 새 댓글 2~4개를 달아 줘.\n[글] (' + post.cat + ') ' + post.title + '\n' + post.body + '\n[지금까지 댓글]\n' +
+        ((post.comments || []).map(function (c) { return c.nick + ': ' + c.text; }).join('\n') || '(없음)') + '\n' +
+        (mineText ? '- 방금 글쓴이/누군가가 "' + mineText + '"라고 썼어. 거기에 반응하는 댓글도 섞어.\n' : '') +
+        '- JSON 으로만: {"comments":[{"nick":"...","text":"..."}]}';
+      var res = await geminiDirect(dSystem(), p, { max: 1536, timeout: 45000, hedge: 12000, json: true }), j = dJSON(res.text);
+      var cs = (j.comments || []).filter(function (c) { return c && c.text; }).slice(0, 4).map(function (c) { return { nick: String(c.nick || 'ㅇㅇ').slice(0, 20), text: String(c.text).slice(0, 200), at: stamp() }; });
+      if (cs.length) await saveChat(function (d) { (((d.board || {}).posts) || []).forEach(function (x) { if (x.id === pid) { x.comments = (x.comments || []).concat(cs); x.views = (x.views || 0) + 30 + Math.floor(Math.random() * 300); } }); }, '썰판 댓글');
+    } catch (e) { toast('⚡ ' + snsFailText(e), 4000); }
+    finally { PH_BUSY.gos_re = null; phPaint(); }
+  }
+  function phGos(body, act) {
+    var hot = PH.gosTab === 'hot', key = hot ? 'gos_hot' : 'gos';
+    act.hidden = false; act.innerHTML = PH_BUSY[key] ? '<span class="ph-spin"></span>' : '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    act.onclick = function () { gosGen(hot); };
+    var all = ((store.board || {}).posts || []);
+    if (PH.post) {
+      var p = all.filter(function (x) { return x.id === PH.post; })[0];
+      if (!p) { PH.post = null; return phGos(body, act); }
+      $('#phBack').textContent = '‹ 목록';
+      body.innerHTML = '<div class="gs-art"><div class="gs-cat">' + esc(p.cat) + (p.hot ? ' · 🔥' : '') + '</div><h3>' + esc(p.title) + '</h3><div class="gs-meta">' + esc(p.mine ? '나 (익명)' : p.nick) + ' · ' + esc(tlAgo(p.at)) + ' · 조회 ' + shortNum(p.views) + '</div>' +
+        '<p class="gs-body">' + esc(p.body).replace(/\n/g, '<br>') + '</p><div class="gs-likes">👍 ' + p.likes + '</div></div>' +
+        '<div class="gs-cms"><b>댓글 ' + (p.comments || []).length + '</b>' + (p.comments || []).map(function (c) { return '<div class="gs-c' + (c.mine ? ' mine' : '') + '"><em>' + esc(c.mine ? '나' : c.nick) + '</em><span>' + esc(c.text) + '</span></div>'; }).join('') +
+        (PH_BUSY.gos_re === p.id ? '<p class="ph-busy">댓글 달리는 중…</p>' : '') + '</div>' +
+        '<div class="gs-write"><input id="gsIn" placeholder="익명으로 댓글 달기" autocomplete="off"><button data-gscm="1">등록</button></div>';
+      return;
+    }
+    $('#phBack').textContent = '‹ 홈';
+    var list = all.filter(function (x) { return !!x.hot === hot; }).slice().reverse();
+    body.innerHTML = '<div class="gs-tabs"><button data-gtab="all" class="' + (hot ? '' : 'on') + '">💬 전체</button><button data-gtab="hot" class="' + (hot ? 'on' : '') + '">🔥 후끈</button></div>' +
+      (PH_BUSY[key] ? '<p class="ph-busy">사람들이 떠드는 중…</p>' : '') +
+      (list.length ? list.map(function (p) {
+        return '<button class="gs-row" data-gpost="' + esc(p.id) + '"><div><span class="gs-cat">' + esc(p.cat) + '</span><b>' + esc(p.title) + '</b>' + ((p.comments || []).length ? '<em>[' + p.comments.length + ']</em>' : '') +
+          '</div><small>' + esc(p.mine ? '나 (익명)' : p.nick) + ' · ' + esc(tlAgo(p.at)) + ' · 조회 ' + shortNum(p.views) + ' · 👍 ' + p.likes + '</small></button>';
+      }).join('') : (PH_BUSY[key] ? '' : '<p class="empty" style="margin-top:25%">아직 글이 없어요<br>오른쪽 위 ↻ 를 눌러 보세요</p>')) +
+      '<button class="gs-fab" data-gwrite="1">✏️ 글쓰기</button>';
   }
 
   async function setPhWall(file) {

@@ -156,6 +156,9 @@ def phone_digest(store, cfg):
         out.append('- 최근 검색: ' + ' / '.join(w))
     for v in (ph.get('vid') or [])[-3:]:
         out.append(f"- 같이 쓰는 영상 계정: {u if v.get('who') == 'me' else '네'}가 본 '{clip(v.get('title') or '', 40)}'")
+    bt = [f"'{clip(x.get('title') or '', 30)}'" for x in ((store.get('board') or {}).get('posts') or []) if not x.get('mine') and not x.get('hot')][-2:]
+    if bt:
+        out.append('- 익명 게시판(썰판)에 너희 얘기 글이 돌아: ' + ', '.join(bt))
     if not out:
         return ''
     return fix_josa(f"# 네 폰 기록 ({u}도 네 폰을 들여다볼 수 있어. 물어보면 아는 척하고, 가끔 먼저 얘기해도 돼)\n" + '\n'.join(out) + '\n\n')
@@ -170,7 +173,8 @@ def cal_bits(cfg, day):
     for e in evs:
         k = (datetime.strptime(e['date'], '%Y-%m-%d') - d0).days
         when = '오늘' if k == 0 else '내일' if k == 1 else '어제' if k == -1 else f'{k}일 뒤'
-        out.append(f"{C(cfg, 'user_name')} 캘린더 일정: {int(e['date'][5:7])}월 {int(e['date'][8:])}일({when}) {clip(e.get('title') or '', 40)}")
+        who = '네가 캘린더에 적어 둔 메모' if e.get('by') == 'ai' else f"{C(cfg, 'user_name')} 캘린더 일정"
+        out.append(f"{who}: {int(e['date'][5:7])}월 {int(e['date'][8:])}일({when}) {clip(e.get('title') or '', 40)}")
     return out
 
 
@@ -1510,6 +1514,11 @@ def apply(store, patch):
         store.pop('trend_req', None)
     if patch.get('mood'):
         store['mood'] = patch['mood']
+        if patch['mood'].get('e'):          # 날짜별 기분 (기념일 앱 달력에 콕)
+            ml = store.setdefault('mood_log', {})
+            ml[(patch['mood'].get('at') or stamp())[:10]] = patch['mood']['e']
+            for k in sorted(ml)[:-120]:
+                del ml[k]
     if patch.get('status'):
         store['status'] = patch['status']
     if patch.get('photos'):                                  # 사진 일기 (최근 300장, 대화가 지워져도 남게)
