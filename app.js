@@ -1807,6 +1807,7 @@
     $$('#phWg [data-ai]').forEach(paintAvatar);
     $('#phGrid').innerHTML = PH_GRID.map(phIcon).join('');
     $('#phDock').innerHTML = PH_DOCK.map(phIcon).join('');
+    phBadge();
   }
   function phWall() {
     var p = cfg.ph_wall || '';
@@ -1958,7 +1959,7 @@
   async function phGen(kind) {
     if (PH_BUSY[kind]) return;
     if (!directKeys().length) return toast('⚡ 설정에 앱 키를 넣어야 쓸 수 있어요', 3500);
-    PH_BUSY[kind] = true; phPaint();
+    PH_BUSY[kind] = true; phPaint(); phBadge();
     try {
       var u = userName(), ph = store.phone || {}, day = today(), hm2 = stamp().slice(11, 16);
       var head = dJosa('지금은 ' + dDateLabel(day) + ' ' + hm2 + dTodayNote(day) + '.\n\n') + '# 기억\n' + (((store.memory || {}).summary) || '(아직 없음)') + '\n\n# 최근 대화\n' + dHistory() + '\n\n# 할 일\n';
@@ -2013,9 +2014,11 @@
         mut = function (ph2) { ph2.vid = (ph2.vid || []).concat(vs).slice(-100); };
       }
       await saveChat(function (d) { d.phone = d.phone || {}; mut(d.phone); d.phone[kind + '_at'] = stamp(); }, '세가 폰 · ' + kind);
+      if (PH.app !== kind) toast(PH_ICON[kind].name + ' 새 기록이 왔어요 ✨', 2500);       // 다른 데 가 있어도 끝까지 함
     } catch (e) { toast('⚡ ' + snsFailText(e), 4000); }
-    finally { PH_BUSY[kind] = false; phPaint(); }
+    finally { PH_BUSY[kind] = false; phPaint(); phBadge(); }
   }
+  function phBadge() { $$('#phHome [data-ph]').forEach(function (b) { b.classList.toggle('busy', !!PH_BUSY[b.dataset.ph]); }); }
   function phStale(kind, hours) { var at = (store.phone || {})[kind + '_at']; return !at || Date.now() - Date.parse(at) > hours * 36e5; }
   function phRefreshBtn(act, kind) {
     act.hidden = false; act.innerHTML = PH_BUSY[kind] ? '<span class="ph-spin"></span>' : '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
