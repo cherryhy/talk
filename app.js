@@ -2122,7 +2122,7 @@
       var pst = petNow(store.pet), pp = store.pet, lowW = [['hunger', '배고파함'], ['clean', '꼬질꼬질함'], ['mood', '심심해함'], ['energy', '졸려함']].filter(function (x) { return pst[x[0]] < 30; }).map(function (x) { return x[1]; });
       var ll = (pp.log || []).slice(-1)[0];
       out.push('- 둘이 같이 키우는 ' + ({ egg: '알', baby: '아기', adult: '다 큰 아이' }[pp.stage] || '알') + ': ' + (pp.name || (pp.stage === 'egg' ? '아직 알' : '이름 없음')) + (pp.species ? ' (' + pp.species + ')' : '') +
-        ' · 배부름 ' + pst.hunger + ' 깨끗함 ' + pst.clean + ' 기분 ' + pst.mood + ' 기운 ' + pst.energy + (lowW.length ? ' · 지금 ' + lowW.join(', ') : '') + (ll ? ' · 마지막 돌봄: ' + (ll.who === 'me' ? u : '너') + '가 ' + PET_WORD[ll.act].slice(0, -2) : ''));
+        ' · 배부름 ' + pst.hunger + ' 깨끗함 ' + pst.clean + ' 기분 ' + pst.mood + ' 기운 ' + pst.energy + (lowW.length ? ' · 지금 ' + lowW.join(', ') : '') + (ll ? ' · 마지막 돌봄: ' + (ll.who === 'me' ? u + '이(가)' : '네가') + ' ' + PET_WORD[ll.act].slice(0, -2) : ''));
     }
     var bt = (((store.board || {}).posts) || []).filter(function (p) { return !p.mine && !p.hot; }).slice(-2).map(function (p) { return "'" + String(p.title).slice(0, 30) + "'"; });
     if (bt.length) out.push('- 익명 게시판(썰판)에 너희 얘기 글이 돌아: ' + bt.join(', '));

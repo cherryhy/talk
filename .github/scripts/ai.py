@@ -200,7 +200,7 @@ def pet_digest(store, cfg):
     name = pet.get('name') or ('이름 없음' if pet.get('stage') != 'egg' else '아직 알')
     low = [w for k, w in (('hunger', '배고파함'), ('clean', '꼬질꼬질함'), ('mood', '심심해함'), ('energy', '졸려함')) if st.get(k, 70) < 30]
     last = (pet.get('log') or [])[-1:] 
-    lt = f" · 마지막 돌봄: {u if last[0]['who'] == 'me' else '너'}가 {PET_WORD[last[0]['act']][:-2]}" if last else ''
+    lt = f" · 마지막 돌봄: {(u + '이(가)') if last[0]['who'] == 'me' else '네가'} {PET_WORD[last[0]['act']][:-2]}" if last else ''
     return fix_josa(f"- 둘이 같이 키우는 {stage}: {name}{(' (' + pet['species'] + ')') if pet.get('species') else ''} · 배부름 {st['hunger']} 깨끗함 {st['clean']} 기분 {st['mood']} 기운 {st['energy']}" +
                     (f" · 지금 {', '.join(low)}" if low else '') + lt)
 
