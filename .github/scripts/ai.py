@@ -174,6 +174,16 @@ def pet_act(store, act, who, at):
     pet = store.get('pet')
     if not pet or act not in PET_EFFECT:
         return
+    seen, keep = set(), []
+    for l in pet.get('log') or []:                 # 같은 날 같은 사람·같은 돌봄은 하나만
+        k = (str(l.get('at'))[:10], l.get('who'), l.get('act'))
+        if k not in seen:
+            seen.add(k)
+            keep.append(l)
+    pet['log'] = keep
+    if (at[:10], who, act) in seen:
+        print('[우리 알] 오늘 이미 한 돌봄 → 건너뜀')
+        return
     st = pet_now(pet, at)
     k, v = PET_EFFECT[act]
     st[k] = min(100, st[k] + v)
@@ -202,7 +212,8 @@ def pet_digest(store, cfg):
     last = (pet.get('log') or [])[-1:] 
     lt = f" · 마지막 돌봄: {(u + '이(가)') if last[0]['who'] == 'me' else '네가'} {PET_WORD[last[0]['act']][:-2]}" if last else ''
     return fix_josa(f"- 둘이 같이 키우는 {stage}: {name}{(' (' + pet['species'] + ')') if pet.get('species') else ''} · 배부름 {st['hunger']} 깨끗함 {st['clean']} 기분 {st['mood']} 기운 {st['energy']}" +
-                    (f" · 지금 {', '.join(low)}" if low else '') + lt)
+                    (f" · 지금 {', '.join(low)}" if low else '') + lt +
+                    (lambda td: f" · 오늘 네가 이미 한 돌봄: {', '.join(td)}" if td else '')([{'feed': '밥', 'wash': '씻기', 'play': '놀기', 'sleep': '재우기'}[l['act']] for l in pet.get('log') or [] if str(l.get('at'))[:10] == stamp()[:10] and l.get('who') == 'ai']))
 
 
 def phone_digest(store, cfg):
@@ -657,7 +668,7 @@ PHOTO_DETAIL = ("- 사진을 보낼 때는 설명에 장소, 시간대, 날씨, 
 def extra_rules(cfg, store, u, status_p, photo_force=False):
     out = ''
     if store.get('pet'):
-        out += fix_josa(f"\n- 둘이 같이 키우는 아기(네 폰 기록에 상태가 있어) 얘기가 나왔거나 네가 직접 챙겨 줬다면, 대사 뒤 기분 줄 앞에 `돌보기: 밥` (밥/씻기/놀기/재우기 중 하나) 줄을 따로 쓸 수 있어. 진짜 챙겨 준 걸로 기록돼. 자주는 말고, 배고파하거나 할 때.")
+        out += fix_josa(f"\n- 둘이 같이 키우는 아기(네 폰 기록에 상태가 있어) 얘기가 나왔거나 네가 직접 챙겨 줬다면, 대사 뒤 기분 줄 앞에 `돌보기: 밥` (밥/씻기/놀기/재우기 중 하나) 줄을 따로 쓸 수 있어. 진짜 챙겨 준 걸로 기록돼. 같은 돌봄은 하루 한 번만 기록되니까, 오늘 이미 챙겼으면 쓰지 마.")
     if C(cfg, 'mood_on'):
         out += f"\n- 맨 마지막 줄에는 지금 네 기분을 `기분: (이모지 하나) (두세 글자)`로 써. 상태·메모·가챠·선물 줄을 쓰라고 했으면 그 줄들은 전부 기분 줄 앞에 따로따로 쓰고, 하나도 빼먹지 마. 화면 위에 작게 표시돼 (예: {MOOD_CHOICES}). 대사에서 기분 얘기를 따로 할 필요는 없어."
     if C(cfg, 'status_on') and random.random() < status_p:

@@ -1476,7 +1476,7 @@
     var liked = TL ? (store.feed || []).filter(function (q) { return q.by === 'secret' && q.liked_me && q.like_told === false; }).slice(-2) : [];
     if (liked.length) p += dJosa('\n- ' + u + '이(가) 네 비계 글 ' + liked.map(function (q) { return '"' + String(q.text || (q.rt || {}).text || '').slice(0, 50) + '"' + (q.rt && !q.text ? ' (알티한 글)' : ''); }).join(' / ') + '에 마음(좋아요)을 찍었어. 이번 답장 어딘가에서 네 성격대로 자연스럽게 아는 척해 (예: 너 그거 마음 찍었더라). 대화 흐름이 어색하지 않게.');
     if (TL && (store.feed || []).length) p += dJosa('\n- 참고로 요즘 네 SNS(공계·비계)와 ' + u + ' 계정에 올라온 글이야. ' + u + '이(가) 그 얘기를 하면 알아듣고 자연스럽게 받아쳐:\n') + dFeedDigest(5).split('\n').map(function (l) { return '  ' + l; }).join('\n');
-    if (store.pet) p += dJosa('\n- 둘이 같이 키우는 아기(네 폰 기록에 상태가 있어) 얘기가 나왔거나 네가 직접 챙겨 줬다면, 대사 뒤 기분 줄 앞에 `돌보기: 밥` (밥/씻기/놀기/재우기 중 하나) 줄을 따로 쓸 수 있어. 진짜 챙겨 준 걸로 기록돼. 자주는 말고, 배고파하거나 할 때.');
+    if (store.pet) p += dJosa('\n- 둘이 같이 키우는 아기(네 폰 기록에 상태가 있어) 얘기가 나왔거나 네가 직접 챙겨 줬다면, 대사 뒤 기분 줄 앞에 `돌보기: 밥` (밥/씻기/놀기/재우기 중 하나) 줄을 따로 쓸 수 있어. 진짜 챙겨 준 걸로 기록돼. 같은 돌봄은 하루 한 번만 기록되니까, 오늘 이미 챙겼으면 쓰지 마.');
     if (cfg.mood_on !== false) p += '\n- 맨 마지막 줄에는 지금 네 기분을 `기분: (이모지 하나) (두세 글자)`로 써. 상태·메모·가챠·선물 줄을 쓰라고 했으면 그 줄들은 전부 기분 줄 앞에 따로따로 쓰고, 하나도 빼먹지 마. 화면 위에 작게 표시돼 (예: ' + D_MOOD_CHOICES + '). 대사에서 기분 얘기를 따로 할 필요는 없어.';
     if (cfg.status_on !== false && R() < 1 / 6) p += dJosa('\n- 이번엔 메신저 프로필 상태 메시지도 꼭 바꿔. 대사 다 쓴 뒤, 기분 줄 바로 앞에 `상태: (20자 안쪽 한 줄)`을 따로 한 줄로 써. 지금 네 상황이나 기분을 네 말투로, 지금 것과 다르게 (지금 상태 메시지: ' + (((store.status || {}).text) || '(없음)') + '). 대사에서 상태 메시지 얘기는 하지 마.');
     if (cfg.photo_diary_on !== false) {
@@ -2122,7 +2122,9 @@
       var pst = petNow(store.pet), pp = store.pet, lowW = [['hunger', '배고파함'], ['clean', '꼬질꼬질함'], ['mood', '심심해함'], ['energy', '졸려함']].filter(function (x) { return pst[x[0]] < 30; }).map(function (x) { return x[1]; });
       var ll = (pp.log || []).slice(-1)[0];
       out.push('- 둘이 같이 키우는 ' + ({ egg: '알', baby: '아기', adult: '다 큰 아이' }[pp.stage] || '알') + ': ' + (pp.name || (pp.stage === 'egg' ? '아직 알' : '이름 없음')) + (pp.species ? ' (' + pp.species + ')' : '') +
-        ' · 배부름 ' + pst.hunger + ' 깨끗함 ' + pst.clean + ' 기분 ' + pst.mood + ' 기운 ' + pst.energy + (lowW.length ? ' · 지금 ' + lowW.join(', ') : '') + (ll ? ' · 마지막 돌봄: ' + (ll.who === 'me' ? u + '이(가)' : '네가') + ' ' + PET_WORD[ll.act].slice(0, -2) : ''));
+        ' · 배부름 ' + pst.hunger + ' 깨끗함 ' + pst.clean + ' 기분 ' + pst.mood + ' 기운 ' + pst.energy + (lowW.length ? ' · 지금 ' + lowW.join(', ') : '') + (ll ? ' · 마지막 돌봄: ' + (ll.who === 'me' ? u + '이(가)' : '네가') + ' ' + PET_WORD[ll.act].slice(0, -2) : '') +
+        (function () { var kw = { feed: '밥', wash: '씻기', play: '놀기', sleep: '재우기' }, td = (pp.log || []).filter(function (l) { return String(l.at).slice(0, 10) === today() && l.who === 'ai'; }).map(function (l) { return kw[l.act]; });
+          return td.length ? ' · 오늘 네가 이미 한 돌봄: ' + td.join(', ') : ''; })());
     }
     var bt = (((store.board || {}).posts) || []).filter(function (p) { return !p.mine && !p.hot; }).slice(-2).map(function (p) { return "'" + String(p.title).slice(0, 30) + "'"; });
     if (bt.length) out.push('- 익명 게시판(썰판)에 너희 얘기 글이 돌아: ' + bt.join(', '));
@@ -2341,8 +2343,12 @@
     Object.keys(PET_DECAY).forEach(function (k) { st[k] = Math.max(0, Math.round((st[k] == null ? 70 : st[k]) - PET_DECAY[k] * h)); });
     return st;
   }
-  function petAct(d, act, who, at, logAt) {      // d = 저장본. 성장·부화까지
+  function petDone(pet, act, who, day) { return (pet.log || []).some(function (l) { return l.who === who && l.act === act && String(l.at).slice(0, 10) === day; }); }
+  function petDedupe(log) { var seen = {}; return (log || []).filter(function (l) { var k = String(l.at).slice(0, 10) + l.who + l.act; if (seen[k]) return false; seen[k] = 1; return true; }); }
+  function petAct(d, act, who, at, logAt) {      // d = 저장본. 성장·부화까지. 돌봄은 한 사람이 종류마다 하루 한 번
     var pet = d.pet; if (!pet || !PET_EFFECT[act]) return null;
+    pet.log = petDedupe(pet.log);
+    if (petDone(pet, act, who, String(logAt || at).slice(0, 10))) return 'dup';
     var st = petNow(pet, at), e = PET_EFFECT[act];
     st[e[0]] = Math.min(100, st[e[0]] + e[1]); if (act === 'play') st.energy = Math.max(0, st.energy - 10);
     pet.stats = st; pet.tick_at = at; pet.growth = (pet.growth || 0) + 3;
@@ -2428,18 +2434,20 @@
       '<div class="pet-gs">' + ['hunger', 'clean', 'mood', 'energy'].map(function (k) { return petPctBar(k, st[k]); }).join('') + '</div>' +
       '<div class="pet-acts">' + [['feed', '🍓', '밥'], ['wash', '🛁', '씻기'], ['play', '🧸', '놀기'], ['sleep', '💤', '재우기']].map(function (x) { return '<button data-petact="' + x[0] + '"><i>' + x[1] + '</i>' + x[2] + '</button>'; }).join('') + '</div>' +
       (stg === 'adult' ? '<button class="pet-big soft" data-petdone="1">📖 도감에 남기고 새 알 받기</button>' : '') +
-      '<div class="pet-log"><b>돌봄 기록</b>' + ((pet.log || []).slice(-12).reverse().map(function (l) { return '<div class="' + l.who + '"><em>' + esc((l.at.slice(0, 10) === today() ? '' : shortDay(l.at) + ' ') + hm(l.at)) + '</em><span>' + esc(l.who === 'ai' ? a : u) + iga(l.who === 'ai' ? a : u) + ' ' + esc(PET_WORD[l.act]) + '</span></div>'; }).join('') || '<p class="ph-none">아직 기록이 없어요</p>') + '</div>';
+      '<div class="pet-log"><b>돌봄 기록 <small>(종류마다 하루 한 번)</small></b>' + (petDedupe(pet.log).slice(-12).reverse().map(function (l) { return '<div class="' + l.who + '"><em>' + esc((l.at.slice(0, 10) === today() ? '' : shortDay(l.at) + ' ') + hm(l.at)) + '</em><span>' + esc(l.who === 'ai' ? a : u) + iga(l.who === 'ai' ? a : u) + ' ' + esc(PET_WORD[l.act]) + '</span></div>'; }).join('') || '<p class="ph-none">아직 기록이 없어요</p>') + '</div>';
     body.innerHTML = h;
     petBabble(); petSecretCare();
   }
   async function petDo(actK) {
     if (!store.pet) return;
     var st = petNow(store.pet), e = PET_EFFECT[actK];
+    if (petDone(store.pet, actK, 'me', today())) return toast('오늘은 이미 ' + PET_WORD[actK].slice(0, -2) + ' (하루 한 번) 🙂', 2200);
     if (st[e[0]] >= 100) return toast({ feed: '배불러서 안 먹어요 😤', wash: '이미 반짝반짝해요 ✨', play: '지금은 실컷 놀았어요', sleep: '하나도 안 졸리대요' }[actK]);
     var at = stamp(), ev = null;
     try {
       await saveChat(function (d) { if (!d.pet) d.pet = JSON.parse(JSON.stringify(store.pet)); ev = petAct(d, actK, 'me', at); }, '우리 알 돌보기');
       phPaint();
+      if (ev === 'dup') return toast('오늘은 이미 했어요 (하루 한 번)', 2000);
       if (ev === 'hatch') petCelebrate('🐣 태어났어요!', store.pet.e, dJosa(store.pet.species + '이(가) 태어났어요. 이름을 지어 주세요!'));
       else if (ev === 'adult') petCelebrate('🎉 다 컸어요!', store.pet.e, (store.pet.name || store.pet.species) + ' 이제 어른이에요.');
       else toast({ feed: '냠냠 🍓', wash: '보송보송 🫧', play: '꺄르르 🧸', sleep: '쿨쿨 💤' }[actK], 1200);
@@ -2456,9 +2464,11 @@
     var lastAi = (pet.log || []).filter(function (l) { return l.who === 'ai'; }).map(function (l) { return Date.parse(l.at); }).pop() || Date.parse(pet.born_at || stamp());
     var seen = Date.parse(pet.seen_at || pet.born_at || stamp()), now = Date.now();
     if (now - lastAi < 4 * 36e5 || now - seen < 2 * 36e5 || Math.random() > 0.7) { saveChat(function (d) { if (d.pet) d.pet.seen_at = stamp(); }, '우리 알 확인').catch(function () {}); return; }
-    var st = petNow(pet), act = ['feed', 'wash', 'play', 'sleep'].sort(function (x, y) { return st[PET_EFFECT[x][0]] - st[PET_EFFECT[y][0]]; })[0];
+    var st = petNow(pet), act = ['feed', 'wash', 'play', 'sleep'].filter(function (x) { return !petDone(pet, x, 'ai', today()); }).sort(function (x, y) { return st[PET_EFFECT[x][0]] - st[PET_EFFECT[y][0]]; })[0];
+    if (!act) { saveChat(function (d) { if (d.pet) d.pet.seen_at = stamp(); }, '우리 알 확인').catch(function () {}); return; }
     var when = stamp(new Date(seen + Math.random() * (now - seen))), ev = null;
     saveChat(function (d) { if (!d.pet) return; ev = petAct(d, act, 'ai', stamp(), when); d.pet.seen_at = stamp(); }, '세가가 몰래 돌봄').then(function () {
+      if (ev === 'dup') return;
       toast(aiName() + iga(aiName()) + ' ' + hm(when) + '에 몰래 ' + PET_WORD[act], 3500); phPaint();
       if (ev === 'hatch') petCelebrate('🐣 태어났어요!', store.pet.e, aiName() + iga(aiName()) + ' 돌보다가 태어났대요!');
     }).catch(function () {});
