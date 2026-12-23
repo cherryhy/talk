@@ -1582,8 +1582,9 @@
   function dCleanRt(t, rt) { t = String(t || '').trim(); return /^(알티|RT|리트윗)\s*[—\-:]/i.test(t) || (rt && t && String(rt.text || '').indexOf(t) >= 0) ? '' : t; }
   async function feedPostDirect() {
     var u = cfg.user_name || '나', feed = store.feed || [];
-    var p = dHead() + '# 기억\n' + (((store.memory || {}).summary) || '(아직 없음)') + '\n\n# 최근 ' + u + '와의 대화\n' + dHistory() + '\n\n# 지금까지 올라온 SNS 글\n' + dFeedDigest(8) + '\n\n' + dFeedRules() +
+    var p = dHead() + '# 기억\n' + (((store.memory || {}).summary) || '(아직 없음)') + '\n\n# 최근 ' + u + '와의 대화\n' + dHistory() + '\n\n# 지금까지 올라온 SNS 글\n' + dFeedDigest(8) + '\n\n' + dPhoneDigest() + dFeedRules() +
       '\n# 할 일\n지금 SNS에 새로 올릴 글을 정해 줘: 공계 1개, 비계 1~2개.\n' + dFeedVariety() + dJosa(
+      (dPhoneDigest() ? '- 위 "네 폰 기록"(둘이 키우는 아이, 쇼핑, 위치, 검색, 캘린더 일정 등)은 비계 글에만 가끔(세 번에 한 번쯤) 자연스럽게 묻어나게 (예: 새벽에 애 밥 주러 일어남 / 딸기우유 24팩 시킴. 누구 때문에). 공계에는 절대 쓰지 마. 팬들은 몰라.\n' : '') +
       '- 요즘 ' + u + '와 나눈 대화와 네 일상, 감정이 자연스럽게 묻어나게. 이미 올린 글과 겹치지 않게. 한 글은 200자 안쪽.\n' +
       '- 공계 글: ' + u + '와의 관계는 절대 드러내지 마. likes 는 팬이 많은 계정답게 수천~수만.\n' +
       '- 공계 글에는 팬·시민·동료가 단 댓글 fans 를 3~5개. 사람마다 말투를 다르게, name 은 그럴듯한 닉네임, handle 은 @로 시작하는 영어 아이디. 그중 1~2개는 너한테 대놓고 추파를 던지는 댓글(외모 칭찬, 밥 먹자, 연락처 등). 다른 팬은 \'요즘 달라졌다\', \'진심인 여자 생긴 듯\' 하고 수군거려도 좋아.\n' +
@@ -1651,7 +1652,8 @@
       var pt = p.rt ? '(알티한 글 ' + (p.rt.handle || '') + ': ' + p.rt.text + ')' + (p.text ? ' 네 한마디: ' + p.text : '') : p.text;
       return dJosa('[target=' + c.id + '] ' + lab[p.by] + ' 글 "' + String(pt).slice(0, 200) + '"에 ' + u + '이(가) 댓글을 달았어' + (p.by === 'mine' ? mnote : '') + ': "' + c.text + '"\n  지금까지 댓글:\n' + thread);
     });
-    var pr = dHead() + '# 기억\n' + (((store.memory || {}).summary) || '(아직 없음)') + '\n\n# 최근 ' + u + '와의 대화\n' + dHistory() + '\n\n' + dFeedRules() +
+    var pr = dHead() + '# 기억\n' + (((store.memory || {}).summary) || '(아직 없음)') + '\n\n# 최근 ' + u + '와의 대화\n' + dHistory() + '\n\n' + dPhoneDigest() +
+      (dPhoneDigest() ? dJosa('(폰 기록 속 아이·쇼핑 같은 둘만의 일은 비계 답글에서만 언급해. 공계에선 절대 X)\n\n') : '') + dFeedRules() +
       '\n# 지금 답할 것\n' + blocks.join('\n\n') + '\n\n# 쓰는 법\n' + dJosa(
       '- target 마다 답글을 하나씩 (짧게, 1~2문장). account 는 그 글의 계정 그대로 (네 공계 글이면 official, 네 비계 글이면 secret). ' + u + '의 글에는 공계·비계 중 어울리는 걸 네가 골라 (다른 사람 눈을 의식하면 official, 진심이면 secret). like 는 좋아요를 누를지.\n' +
       '- 공계에서도 ' + u + '한테만은 말투가 확 부드러워져 (반말, 다정함이 새어 나옴). 팬들 앞이라 티를 덜 내려고 해도 숨겨지지 않는 느낌.\n' +
