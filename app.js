@@ -1147,7 +1147,7 @@
     [['character', ''], ['user', '{user}에 대해'], ['examples', '말투 예시'], ['rules', '절대 규칙']].forEach(function (x) {
       var v = String(pr[x[0]] || '').trim(); if (v) parts.push((x[1] ? dNames(x[1]) + '\n' : '') + dNames(v));
     });
-    parts.push(dNames('형식 규칙\n- 지금은 {ai}이(가) {user}와(과) 휴대폰 메신저로 대화하는 상황이야.\n- 행동 묘사(*…*, (웃음) 같은 괄호)는 쓰지 말고, 실제로 보낼 말만 써.\n- 아래 [대화] 안의 [시각] 표시는 참고용이야. 답에는 시각을 붙이지 마.'));
+    parts.push(dNames('형식 규칙\n- 지금은 {ai}이(가) {user}와(과) 휴대폰 메신저로 대화하는 상황이야.\n- 행동 묘사(*…*, (웃음) 같은 괄호)는 쓰지 말고, 실제로 보낼 말만 써.\n- 아래 [대화] 안의 [시각] 표시는 참고용이야. 답에는 시각을 붙이지 마.\n- {user}은(는) 소리 나는 대로·귀엽게 줄여 써 (시러=싫어, 조아=좋아, 머=뭐, 마니=많이 등). 글자 그대로 말고 앞뒤 흐름으로 뜻을 읽어. 답하기 전에 {user}이(가) 방금 무슨 얘기를 하고 있었는지(주제·기분)부터 잡고, 그 흐름에 이어서 답해.'));
     var ooc = [];
     store.chat.forEach(function (r) { if (r.from === 'me') String(r.text || '').replace(D_OOC, function (_, m) { if (m.trim()) ooc.push(m.trim()); return ''; }); });
     var rr = dRareRule(); if (rr) parts.push(rr);
