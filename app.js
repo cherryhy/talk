@@ -2064,7 +2064,7 @@
     }
     if (e.target.closest('[data-petdone]')) {
       if (!(await ask({ title: '도감에 남기기', text: (store.pet.name || store.pet.species) + '을(를) 도감에 남기고 새 알을 받을까요?', ok: '남기기' }))) return;
-      try { await saveChat(function (d) { var pt = d.pet; if (!pt) return; var dx = (pt.dex || []).concat([{ name: pt.name || '', species: pt.species, e: pt.e, born: pt.hatch_at, grown: stamp() }]);
+      try { await saveChat(function (d) { var pt = d.pet; if (!pt) return; var dx = (pt.dex || []).concat([{ name: pt.name || '', species: pt.species, e: pt.e, kind: pt.kind, born: pt.hatch_at, grown: stamp() }]);
         d.pet = { stage: 'egg', growth: 0, stats: { hunger: 80, clean: 80, mood: 80, energy: 80 }, tick_at: stamp(), born_at: stamp(), seen_at: stamp(), care: {}, log: [], dex: dx }; }, '도감 · 새 알'); phPaint(); toast('새 알이 왔어요 🥚'); } catch (er) { handleErr(er); }
       return;
     }
@@ -2356,6 +2356,46 @@
     } else if (pet.stage === 'baby' && pet.growth >= PET_ADULT) { pet.stage = 'adult'; pet.adult_at = at; ev = 'adult'; }
     return ev;
   }
+  // 귀여운 모찌 스타일 동물 그림 (단계: baby / adult, 표정: ok / sad / sleep)
+  function petArt(kind, stage, face) {
+  var C = {
+    feed:  { body: '#ffd9e3', belly: '#fff3f6', ear: '#ffc2d3', line: '#e8a3b6' },   // 딸기 냥이
+    wash:  { body: '#fff6c9', belly: '#fffdf0', ear: '#ffe58a', line: '#e8c95e' },   // 구름 오리
+    play:  { body: '#fff', belly: '#fff5f8', ear: '#ffd3e0', line: '#e9c8d2' },      // 솜뭉치 토끼
+    sleep: { body: '#e9c9a8', belly: '#f8e6d2', ear: '#d9b088', line: '#b98e68' },   // 꿀잠 곰
+    night: { body: '#c9c2f0', belly: '#eeeaff', ear: '#a99fe0', line: '#8e84c8' }    // 밤부엉이
+  }[kind] || { body: '#ffe', belly: '#fff', ear: '#fdd', line: '#dcc' };
+  var s = '', W = 120, cy = stage === 'baby' ? 74 : 66, rx = stage === 'baby' ? 40 : 46, ry = stage === 'baby' ? 34 : 42;
+  // 귀·장식 (몸 뒤)
+  if (kind === 'feed') s += '<path d="M' + (60 - rx * .78) + ' ' + (cy - ry * .55) + ' l6 -' + (ry * .75) + ' l18 ' + (ry * .45) + 'z" fill="' + C.body + '" stroke="' + C.line + '" stroke-width="2" stroke-linejoin="round"/><path d="M' + (60 + rx * .78) + ' ' + (cy - ry * .55) + ' l-6 -' + (ry * .75) + ' l-18 ' + (ry * .45) + 'z" fill="' + C.body + '" stroke="' + C.line + '" stroke-width="2" stroke-linejoin="round"/>';
+  if (kind === 'play') s += '<ellipse cx="' + (60 - 15) + '" cy="' + (cy - ry - 16) + '" rx="9" ry="' + (stage === 'baby' ? 18 : 24) + '" fill="' + C.body + '" stroke="' + C.line + '" stroke-width="2" transform="rotate(-12 45 ' + (cy - ry) + ')"/><ellipse cx="' + (60 - 15) + '" cy="' + (cy - ry - 16) + '" rx="4" ry="' + (stage === 'baby' ? 12 : 17) + '" fill="' + C.ear + '" transform="rotate(-12 45 ' + (cy - ry) + ')"/>' +
+    '<ellipse cx="' + (60 + 15) + '" cy="' + (cy - ry - 16) + '" rx="9" ry="' + (stage === 'baby' ? 18 : 24) + '" fill="' + C.body + '" stroke="' + C.line + '" stroke-width="2" transform="rotate(12 75 ' + (cy - ry) + ')"/><ellipse cx="' + (60 + 15) + '" cy="' + (cy - ry - 16) + '" rx="4" ry="' + (stage === 'baby' ? 12 : 17) + '" fill="' + C.ear + '" transform="rotate(12 75 ' + (cy - ry) + ')"/>';
+  if (kind === 'sleep') s += '<circle cx="' + (60 - rx * .7) + '" cy="' + (cy - ry * .72) + '" r="11" fill="' + C.body + '" stroke="' + C.line + '" stroke-width="2"/><circle cx="' + (60 - rx * .7) + '" cy="' + (cy - ry * .72) + '" r="5.5" fill="' + C.ear + '"/><circle cx="' + (60 + rx * .7) + '" cy="' + (cy - ry * .72) + '" r="11" fill="' + C.body + '" stroke="' + C.line + '" stroke-width="2"/><circle cx="' + (60 + rx * .7) + '" cy="' + (cy - ry * .72) + '" r="5.5" fill="' + C.ear + '"/>';
+  if (kind === 'night') s += '<path d="M' + (60 - rx * .62) + ' ' + (cy - ry * .78) + ' l-8 -16 l18 9z" fill="' + C.ear + '" stroke="' + C.line + '" stroke-width="2" stroke-linejoin="round"/><path d="M' + (60 + rx * .62) + ' ' + (cy - ry * .78) + ' l8 -16 l-18 9z" fill="' + C.ear + '" stroke="' + C.line + '" stroke-width="2" stroke-linejoin="round"/>';
+  if (kind === 'wash') s += '<path d="M54 ' + (cy - ry + 2) + ' q2 -14 9 -10 q2 -10 9 -2" fill="none" stroke="' + C.line + '" stroke-width="3" stroke-linecap="round"/>';
+  // 몸 (모찌)
+  s += '<ellipse cx="60" cy="' + cy + '" rx="' + rx + '" ry="' + ry + '" fill="' + C.body + '" stroke="' + C.line + '" stroke-width="2.4"/>';
+  s += '<ellipse cx="60" cy="' + (cy + ry * .42) + '" rx="' + (rx * .55) + '" ry="' + (ry * .38) + '" fill="' + C.belly + '"/>';
+  // 날개/손
+  if (kind === 'night' || kind === 'wash') s += '<ellipse cx="' + (60 - rx + 4) + '" cy="' + (cy + 6) + '" rx="8" ry="13" fill="' + C.ear + '" transform="rotate(20 ' + (60 - rx + 4) + ' ' + (cy + 6) + ')"/><ellipse cx="' + (60 + rx - 4) + '" cy="' + (cy + 6) + '" rx="8" ry="13" fill="' + C.ear + '" transform="rotate(-20 ' + (60 + rx - 4) + ' ' + (cy + 6) + ')"/>';
+  else s += '<ellipse cx="' + (60 - rx * .55) + '" cy="' + (cy + ry * .6) + '" rx="7" ry="5" fill="' + C.body + '" stroke="' + C.line + '" stroke-width="2"/><ellipse cx="' + (60 + rx * .55) + '" cy="' + (cy + ry * .6) + '" rx="7" ry="5" fill="' + C.body + '" stroke="' + C.line + '" stroke-width="2"/>';
+  // 얼굴
+  var ey = cy - ry * .08, ex = stage === 'baby' ? 13 : 15;
+  if (kind === 'night') s += '<circle cx="' + (60 - ex) + '" cy="' + ey + '" r="11" fill="#fff"/><circle cx="' + (60 + ex) + '" cy="' + ey + '" r="11" fill="#fff"/>';
+  if (face === 'sleep') s += '<path d="M' + (60 - ex - 6) + ' ' + ey + ' q6 5 12 0M' + (60 + ex - 6) + ' ' + ey + ' q6 5 12 0" fill="none" stroke="#5a4048" stroke-width="2.6" stroke-linecap="round"/>';
+  else if (face === 'sad') s += '<circle cx="' + (60 - ex) + '" cy="' + (ey + 1) + '" r="4.6" fill="#4a3540"/><circle cx="' + (60 + ex) + '" cy="' + (ey + 1) + '" r="4.6" fill="#4a3540"/><path d="M' + (60 - ex - 6) + ' ' + (ey - 8) + ' l8 3M' + (60 + ex + 6) + ' ' + (ey - 8) + ' l-8 3" stroke="#4a3540" stroke-width="2" stroke-linecap="round"/><path d="M' + (60 + ex + 4) + ' ' + (ey + 4) + ' q2 6 0 8" fill="none" stroke="#7cc8ff" stroke-width="2.4" stroke-linecap="round"/>';
+  else s += '<circle cx="' + (60 - ex) + '" cy="' + ey + '" r="5.6" fill="#4a3540"/><circle cx="' + (60 + ex) + '" cy="' + ey + '" r="5.6" fill="#4a3540"/><circle cx="' + (60 - ex + 2) + '" cy="' + (ey - 2) + '" r="2" fill="#fff"/><circle cx="' + (60 + ex + 2) + '" cy="' + (ey - 2) + '" r="2" fill="#fff"/>';
+  s += '<ellipse cx="' + (60 - ex - 8) + '" cy="' + (ey + 10) + '" rx="6" ry="3.6" fill="#ff9fb8" opacity=".55"/><ellipse cx="' + (60 + ex + 8) + '" cy="' + (ey + 10) + '" rx="6" ry="3.6" fill="#ff9fb8" opacity=".55"/>';
+  if (kind === 'wash' || kind === 'night') s += '<path d="M55 ' + (ey + 8) + ' l5 6 l5 -6z" fill="#ffb347" stroke="#e09030" stroke-width="1.4" stroke-linejoin="round"/>';
+  else s += face === 'sad' ? '<path d="M55 ' + (ey + 13) + ' q5 -4 10 0" fill="none" stroke="#5a4048" stroke-width="2.2" stroke-linecap="round"/>' : '<path d="M54 ' + (ey + 9) + ' q3 4 6 0 q3 4 6 0" fill="none" stroke="#5a4048" stroke-width="2.2" stroke-linecap="round"/>';
+  if (kind === 'feed') s += '<g transform="translate(' + (60 + rx * .35) + ' ' + (cy - ry - 2) + ') rotate(18)"><path d="M-7 0 q7 -3 14 0 q0 12 -7 15 q-7 -3 -7 -15z" fill="#ff5470"/><circle cx="-2" cy="5" r=".9" fill="#ffe48a"/><circle cx="2.5" cy="8" r=".9" fill="#ffe48a"/><path d="M-6 0 l3 -4 l3 3 l3 -3 l3 4z" fill="#62c46a"/></g>';
+  if (kind === 'sleep') s += '<path d="M' + (60 + rx * .75) + ' ' + (cy - ry - 8) + ' h8 l-8 8 h8" fill="none" stroke="#b98e68" stroke-width="2" stroke-linejoin="round"/>';
+  if (stage === 'baby') s += '<g transform="translate(60 ' + (ey + 16) + ')"><circle r="5.5" fill="#ffc94d" stroke="#e0a830" stroke-width="1.2"/><circle r="2.2" fill="#fff6dc"/></g>';
+  return '<svg viewBox="0 -22 120 152" class="pet-art">' + s + '</svg>';
+}
+
+  function petFace(st) { return st.energy < 25 ? 'sleep' : (st.hunger < 30 || st.clean < 30 || st.mood < 30) ? 'sad' : 'ok'; }
+  function petPic(pet, st, stg) { return pet.kind ? petArt(pet.kind, stg || pet.stage, st ? petFace(st) : 'ok') : esc(pet.e || '🐣'); }
   function petEggSVG(g) {
     var cr = g >= 18 ? '<path d="M30 52l8 6 6-8 7 7 6-6 8 6" fill="none" stroke="#b98a6a" stroke-width="2.4" stroke-linejoin="round"/><path d="M44 50l-3 9M62 51l3 8" stroke="#b98a6a" stroke-width="2"/>' : g >= 9 ? '<path d="M38 50l6 6 6-7 6 6" fill="none" stroke="#b98a6a" stroke-width="2.2" stroke-linejoin="round"/>' : '';
     return '<svg viewBox="0 0 100 110" class="pet-egg' + (g >= 18 ? ' shake' : '') + '"><ellipse cx="50" cy="60" rx="34" ry="42" fill="#fff8ef" stroke="#f3d9c4" stroke-width="2"/>' +
@@ -2368,7 +2408,7 @@
     if (PH.petDex) {
       act.textContent = '닫기';
       var dx = pet && pet.dex || [];
-      body.innerHTML = '<div class="ph-hint">📖 지금까지 키운 아이들</div>' + (dx.length ? '<div class="pet-dex">' + dx.map(function (x) { return '<div><i>' + esc(x.e) + '</i><b>' + esc(x.name || x.species) + '</b><span>' + esc(x.species) + '<br>' + esc(shortDay(x.born)) + ' ~ ' + esc(shortDay(x.grown)) + '</span></div>'; }).join('') + '</div>' : '<p class="empty" style="margin-top:30%">아직 다 키운 아이가 없어요</p>');
+      body.innerHTML = '<div class="ph-hint">📖 지금까지 키운 아이들</div>' + (dx.length ? '<div class="pet-dex">' + dx.map(function (x) { return '<div><i>' + (x.kind ? petArt(x.kind, 'adult', 'ok') : esc(x.e)) + '</i><b>' + esc(x.name || x.species) + '</b><span>' + esc(x.species) + '<br>' + esc(shortDay(x.born)) + ' ~ ' + esc(shortDay(x.grown)) + '</span></div>'; }).join('') + '</div>' : '<p class="empty" style="margin-top:30%">아직 다 키운 아이가 없어요</p>');
       return;
     }
     if (!pet) {
@@ -2376,7 +2416,7 @@
       return;
     }
     var st = petNow(pet), stg = pet.stage, low = st.hunger < 30 ? '배고파요…' : st.clean < 30 ? '꼬질꼬질…' : st.energy < 30 ? '졸려요…' : st.mood < 30 ? '심심해…' : '';
-    var face = stg === 'egg' ? petEggSVG(pet.growth || 0) : '<div class="pet-mon ' + stg + (low ? ' sad' : '') + '">' + esc(pet.e) + (stg === 'baby' ? '<small>🍼</small>' : '') + '</div>';
+    var face = stg === 'egg' ? petEggSVG(pet.growth || 0) : '<div class="pet-mon ' + stg + (low ? ' sad' : '') + '">' + petPic(pet, st) + '</div>';
     var need = stg === 'egg' ? PET_HATCH : stg === 'baby' ? PET_ADULT : 0, g = pet.growth || 0;
     var h = '<div class="pet-stage"><div class="pet-sky"></div>' + face +
       (pet.babble && pet.babble.day === today() && stg !== 'egg' ? '<div class="pet-say">' + esc(pet.babble.text) + '</div>' : low ? '<div class="pet-say low">' + esc(low) + '</div>' : '') + '</div>' +
@@ -2406,7 +2446,7 @@
     } catch (er) { handleErr(er); }
   }
   function petCelebrate(t, e, m) {
-    fxOpen('<div class="pet-cel"><div class="pet-mon baby pop">' + esc(e) + '</div><b>' + esc(t) + '</b><p>' + esc(m) + '</p></div><button class="btn" id="pdOk">좋아!</button>');
+    fxOpen('<div class="pet-cel"><div class="pet-mon baby pop">' + (store.pet && store.pet.kind ? petArt(store.pet.kind, store.pet.stage, 'ok') : esc(e)) + '</div><b>' + esc(t) + '</b><p>' + esc(m) + '</p></div><button class="btn" id="pdOk">좋아!</button>');
     $('#pdOk').onclick = fxClose;
   }
   // 세가도 몰래 돌봄: 마지막으로 본 뒤 몇 시간 지났으면, 그 사이 세가가 돌본 기록을 하나 남김 (AI 안 씀)
