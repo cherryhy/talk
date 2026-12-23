@@ -1349,8 +1349,14 @@ def feed_apply(store, patch):
     store['feed'] = feed[-FEED_KEEP:]
 
 
+def sns_phone_only(cfg):
+    """⚡ 앱 키로 SNS 를 쓰는 중이면 (SNS만/전부) GitHub 키는 SNS 에 안 씀"""
+    m = cfg.get('direct_mode') or ('off' if cfg.get('direct_on') is False else 'sns')
+    return bool([k for k in cfg.get('direct_keys') or [] if str(k).strip()]) and m in ('sns', 'all')
+
+
 def maybe_auto_feed(store, cfg):
-    if not TL or not C(cfg, 'feed_on'):
+    if not TL or not C(cfg, 'feed_on') or sns_phone_only(cfg):      # 폰에서 SNS 쓰면 혼자 글은 앱 열 때 폰이 씀
         return None
     feed = store.get('feed') or []
     last = max([p['at'] for p in feed if p['by'] != 'mine'] or [''])

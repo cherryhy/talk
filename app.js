@@ -839,12 +839,15 @@
       var fab = document.createElement('button'); fab.className = 'tl-fab'; fab.id = 'tlFab'; fab.setAttribute('aria-label', '글쓰기'); fab.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
       fab.onclick = function () { writePost(); }; sec.appendChild(fab);
       setTimeout(function () { goTab('tabFeed'); }, 0);
+      setTimeout(snsAutoPost, 5000);
+      document.addEventListener('visibilitychange', function () { if (!document.hidden) setTimeout(snsAutoPost, 5000); });
     }
     $$('.tl-seg button', sec).forEach(function (x) { x.onclick = function () { if (tlView === 'search') $('#tlBody').innerHTML = ''; tlDetail = null; tlView = x.dataset.tl; tlOpen = null; tlTrend = null; renderFeed(); $('#tlBody').scrollTop = 0; }; });
     $('#tlNew').onclick = async function () {
       if (busyWith('feedpost') || busyWith('feed') || D_FEED_BUSY) return toast('이미 불러오는 중이에요');
       toast(aiName() + iga(aiName()) + ' 글 쓰는 중…' + (directOn('feed') ? '' : ' (30초~1분)'), 2500);
       if (await feedDirect('post')) return;
+      if (directOn('feed')) return;          // SNS 는 앱 키로만 (GitHub 키는 안 씀)
       requestAI('feedpost').then(afterFeed); renderFeed();
     };
     $('#tlWrite').onclick = function () { writePost(); };
@@ -1113,8 +1116,7 @@
     if (!TL || feedQueued() || D_FEED_BUSY || !(store.feed || []).some(waitingOn)) return;
     if (directOn('feed')) {
       feedDirect('reply').then(function (ok) {
-        if (ok) { if ((store.feed || []).some(waitingOn)) setTimeout(feedKick, 800); }
-        else if (!feedQueued()) requestAI('feed').then(afterFeed);
+        if (ok) { if ((store.feed || []).some(waitingOn)) setTimeout(feedKick, 800); }     // 실패해도 GitHub 로 안 넘김 (SNS 는 앱 키로만)
       });
       return;
     }
@@ -1730,17 +1732,34 @@
     if (TREND_BUSY) return;
     TREND_BUSY = label; renderFeed();
     try {
-      if (directOn('feed')) { try { await trendDirect(label); return; } catch (e) { console.log('[트렌드 바로 실패 → GitHub]', e.message); } }
+      if (directOn('feed')) {
+        try { await trendDirect(label); } catch (e) { toast('⚡ ' + snsFailText(e), 4000); }
+        return;
+      }
       await saveChat(function (d) { d.trend_req = label; if (again && d.trend_posts) delete d.trend_posts[label]; }, '트렌드 요청');
       var r = await requestAI('feed'); if (r !== 'success') toast('트렌드를 불러오지 못했어요', 3000);
     } catch (e) { handleErr(e); }
     finally { TREND_BUSY = null; renderFeed(); }
   }
+  // SNS 앱을 열었을 때, 세가가 5시간 넘게 글을 안 썼으면 폰(앱 키)으로 혼자 글 하나 (GitHub 예약 대신)
+  var snsAutoAt = 0;
+  function snsAutoPost() {
+    if (!SNS || !TL || !directOn('feed') || D_FEED_BUSY || document.hidden || Date.now() - snsAutoAt < 6e5) return;
+    var last = (store.feed || []).filter(function (p) { return p.by !== 'mine'; }).map(function (p) { return Date.parse(p.at) || 0; }).reduce(function (a, b) { return Math.max(a, b); }, 0);
+    if (last && Date.now() - last < 5 * 36e5) return;
+    snsAutoAt = Date.now();
+    feedDirect('post').then(function (ok) { if (ok) toast(aiName() + iga(aiName()) + ' 새 글을 올렸어요 ✨', 2500); });
+  }
+  function snsFailText(e) {
+    var m = String((e && e.message) || '');
+    if (/할당량/.test(m) && !/느림|붐빔|연결/.test(m)) return '앱 키 오늘 한도를 다 썼어요. 오후 5시에 다시 차요 (설정에 키를 더 넣으면 더 쓸 수 있어요)';
+    return '지금 제미나이가 바빠요. 조금 뒤에 다시 해 주세요';
+  }
   async function feedDirect(kind) {                // kind: 'post' | 'reply'. 성공하면 true, 못 하면 false (→ GitHub)
     if (!directOn('feed') || D_FEED_BUSY) return false;
     D_FEED_BUSY = true; renderFeed(); updateBusy();
     try { if (kind === 'post') await feedPostDirect(); else await feedReplyDirect(); return true; }
-    catch (e) { console.log('[타임라인 바로 실패 → GitHub]', e.message); toast('⚡ 바로 연결 실패: ' + String(e.message).replace('제미나이를 바로 부르지 못했어요 ', '').slice(0, 70) + ' → 천천히 할게요', 4000); return false; }
+    catch (e) { console.log('[타임라인 바로 실패]', e.message); toast('⚡ ' + snsFailText(e), 4500); return false; }
     finally { D_FEED_BUSY = false; renderFeed(); updateBusy(); }
   }
 
@@ -2556,7 +2575,7 @@
     var waitingFeed = TL && (store.feed || []).some(waitingOn);
     if (!waitingMsg && !waitingFeed) return;
     if (waitingMsg && (sendTimer || D_CHAT_BUSY || !busyWith('chat'))) { clearTimeout(sendTimer); sendTimer = null; Core.dispatchNow('chat'); bgSent = Date.now(); }
-    if (waitingFeed && !busyWith('feed')) { Core.dispatchNow('feed'); bgSent = Date.now(); }
+    if (waitingFeed && !busyWith('feed') && !directOn('feed')) { Core.dispatchNow('feed'); bgSent = Date.now(); }     // SNS 를 앱 키로 쓰면 GitHub 에 안 맡김
   }
   window.addEventListener('pagehide', handOff);
   document.addEventListener('visibilitychange', function () {
