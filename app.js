@@ -318,7 +318,7 @@
     var group = function (a, b) { return a && b && a.from === b.from && a.at.slice(0, 16) === b.at.slice(0, 16); };
     var first = !group(prev, m), last = !group(m, next);
     var inner = '', parts = [];
-    var photo = !me && PHOTO_RE.exec((m.text || '').trim());
+    var photo = PHOTO_RE.exec((m.text || '').trim());      // (사진: …) — 세가가 보낸 것도, 내가 글로 보낸 것도 사진 카드로
     if (m.sticker) parts.push('<img class="stk" src="stickers/' + esc(m.sticker) + '.svg" alt="이모티콘">');
     else if (m.callLog || m.call) parts.push(callCardHTML(m));
     else if (m.card) parts.push(cardHTML(m.card));
@@ -1098,9 +1098,15 @@
     } catch (e) { handleErr(e); }
   }
   async function writePost(pre) {
-    var t = await ask({ title: pre ? '💗 내 계정에서 멘션 보내기' : '💗 내 계정에 글쓰기', text: aiName() + iga(aiName()) + ' 보고 좋아요나 댓글을 달아 줄 거예요.', input: pre || '', ok: '올리기' });
+    var t = await ask({ title: pre ? '💗 내 계정에서 멘션 보내기' : '💗 내 계정에 글쓰기', text: aiName() + iga(aiName()) + ' 보고 좋아요나 댓글을 달아 줄 거예요.' + (pre ? '' : '\n🔁 알티하려면: @rt 원문  (앞에 한마디를 써도 돼요)'), input: pre || '', ok: '올리기' });
     t = (t || '').trim(); if (!t) return;
     var p = { id: uid('p'), by: 'mine', text: t, at: stamp(), comments: [] };
+    var rm = /(^|\s)@rt[\s:]+([\s\S]+)$/i.exec(t);       // '@rt 원문' → 알티 (앞에 쓴 말은 내 한마디)
+    if (rm) {
+      var rest = rm[2].trim(), hm2 = /^@([0-9A-Za-z_.]+)[\s:：]+/.exec(rest), mine2 = t.slice(0, rm.index).trim();
+      if (hm2) rest = rest.slice(hm2[0].length).trim();
+      if (rest) { p.text = mine2; p.rt = { name: hm2 ? hm2[1] : '누군가', handle: '@' + (hm2 ? hm2[1] : 'someone'), text: rest.slice(0, 400), likes: 30 + Math.floor(Math.random() * 3000) }; }
+    }
     store.feed = (store.feed || []).concat([p]); if (!pre) { tlView = 'mine'; tlDetail = null; } renderFeed();
     try {
       await saveChat(function (d) { d.feed = d.feed || []; if (!d.feed.some(function (x) { return x.id === p.id; })) d.feed.push(p); }, '글쓰기');
@@ -1191,6 +1197,7 @@
     return rows.map(function (r) {
       var t = '[' + r.at.slice(5, 16).replace('T', ' ') + '] ' + (r.from === 'ai' ? a : u) + ': ', c = r.card;
       if (r.img) t += '(사진을 보냄) ' + (r.text || '');
+      else if (r.from === 'me' && PHOTO_RE.test(String(r.text || '').trim())) t += '(사진을 보냄 — 글로 적힌 사진: ' + PHOTO_RE.exec(String(r.text).trim())[1].replace(/[.。]+$/, '') + '. 진짜 사진을 받은 것처럼 보고 반응해)';
       else if (r.sticker) t += '(이모티콘: ' + (lab[r.sticker] || r.sticker) + ') ' + (r.text || '');
       else if (r.call === 'missed') t += dJosa('(전화를 걸었는데 ' + u + '이(가) 안 받음)');
       else if (r.call === 'vm') t += '(음성 메시지를 남김: ' + r.text + ')';
@@ -1648,6 +1655,7 @@
         if (to) c = Object.assign({}, c, { text: '(↩ ' + ({ official: '네 공계', secret: '네 비계' }[to.by] || to.name || '팬') + ' 댓글 "' + String(to.text || '').slice(0, 60) + '"에 단 답글) ' + c.text });
       }
       var mt = mentionOf(it[0] === 'post' ? p.text : c.text), mnote = mt ? ' (' + u + '이(가) ' + (mt === 'secret' ? '네 비계를 멘션함 → 꼭 secret 으로 답해' : '네 공계를 멘션함 → 꼭 official 로 답해. 팬들도 다 봐') + ')' : '';
+      if (it[0] === 'post' && p.rt) return dJosa('[target=' + p.id + '] ' + u + '이(가) 자기 계정에 다른 사람 글을 알티(재게시)했어' + (p.text ? ', 한마디 붙여서: "' + p.text + '"' : '') + mnote + '\n  원글 (' + (p.rt.handle || '누군가') + '): "' + p.rt.text + '"\n  → ' + u + '이(가) 왜 이걸 알티했을지 생각하고, 알티한 글 내용에 반응해 줘.\n  댓글:\n' + (thread || '    (없음)'));
       if (it[0] === 'post') return dJosa('[target=' + p.id + '] ' + u + '이(가) 자기 계정에 새 글을 올렸어' + mnote + ': "' + p.text + '"\n  댓글:\n' + (thread || '    (없음)'));
       var pt = p.rt ? '(알티한 글 ' + (p.rt.handle || '') + ': ' + p.rt.text + ')' + (p.text ? ' 네 한마디: ' + p.text : '') : p.text;
       return dJosa('[target=' + c.id + '] ' + lab[p.by] + ' 글 "' + String(pt).slice(0, 200) + '"에 ' + u + '이(가) 댓글을 달았어' + (p.by === 'mine' ? mnote : '') + ': "' + c.text + '"\n  지금까지 댓글:\n' + thread);

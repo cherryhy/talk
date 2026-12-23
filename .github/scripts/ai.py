@@ -542,6 +542,9 @@ def history(store, cfg, n=None, days=None):
         t = f"[{r['at'][5:16].replace('T', ' ')}] {who(cfg, r)}: "
         if r.get('img'):
             return t + f"(사진을 보냄{' — 아래 첨부' if r.get('_new') else ''}) {r.get('text') or ''}".rstrip()
+        m_ = r['from'] == 'me' and PHOTO.fullmatch((r.get('text') or '').strip())
+        if m_:
+            return t + f"(사진을 보냄 — 글로 적힌 사진: {m_.group(1).strip().rstrip('.。')}. 진짜 사진을 받은 것처럼 보고 반응해)"
         if r.get('sticker'):
             return t + f"(이모티콘: {STK_LABEL.get(r['sticker'], r['sticker'])}) {r.get('text') or ''}".rstrip()
         if r.get('card') and r['from'] == 'ai':
@@ -1391,7 +1394,12 @@ def make_feed_reply(store, cfg):
                 c = dict(c, text=f"(↩ {who_} 댓글 \"{clip(to.get('text') or '', 60)}\"에 단 답글) {c['text']}")
         mnote = (f" ({u}이(가) " + ('네 비계를 멘션함 → 꼭 secret 으로 답해' if mt == 'secret' else '네 공계를 멘션함 → 꼭 official 로 답해. 팬들도 다 봐') + ')') if mt else ''
         if kind == 'post':
-            blocks.append(f"[target={p['id']}] {u}이(가) 자기 계정에 새 글을 올렸어{mnote}: \"{p['text']}\"\n  댓글:\n{thread or '    (없음)'}")
+            if p.get('rt'):
+                r_ = p['rt']
+                blocks.append(f"[target={p['id']}] {u}이(가) 자기 계정에 다른 사람 글을 알티(재게시)했어" + (f", 한마디 붙여서: \"{p['text']}\"" if p.get('text') else '') + f"{mnote}\n  원글 ({r_.get('handle') or '누군가'}): \"{r_.get('text')}\"\n"
+                              f"  → {u}이(가) 왜 이걸 알티했을지 생각하고, 알티한 글 내용에 반응해 줘.\n  댓글:\n{thread or '    (없음)'}")
+            else:
+                blocks.append(f"[target={p['id']}] {u}이(가) 자기 계정에 새 글을 올렸어{mnote}: \"{p['text']}\"\n  댓글:\n{thread or '    (없음)'}")
         else:
             ptext = ((f"(알티한 글 {p['rt'].get('handle', '')}: {p['rt'].get('text', '')})" + (f" 네 한마디: {p['text']}" if p.get('text') else '')) if p.get('rt') else p['text'])
             blocks.append(f"[target={c['id']}] {lab[p['by']]} 글 \"{clip(ptext, 200)}\"에 {u}이(가) 댓글을 달았어{mnote}: \"{c['text']}\"\n  지금까지 댓글:\n{thread}")
