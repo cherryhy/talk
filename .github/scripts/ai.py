@@ -284,6 +284,13 @@ KEY_NAMES = ['GEMINI_API_KEY', 'GEMINI_API_KEY_2', 'GEMINI_API_KEY_3', 'GEMINI_A
 SAFETY = [{'category': c, 'threshold': 'BLOCK_ONLY_HIGH'} for c in (
     'HARM_CATEGORY_HARASSMENT', 'HARM_CATEGORY_HATE_SPEECH', 'HARM_CATEGORY_DANGEROUS_CONTENT', 'HARM_CATEGORY_SEXUALLY_EXPLICIT')]
 SPENT = set()
+NEW_SPENT = {}          # 이번에 '하루 한도'에 걸린 (키, 모델) → 저장해 두고 다음 실행부터 바로 건너뜀
+
+
+def quota_day():
+    """구글 무료 한도는 미국 서부 자정(한국 오후 5시)에 다시 참"""
+    from zoneinfo import ZoneInfo
+    return datetime.now(ZoneInfo('America/Los_Angeles')).strftime('%Y-%m-%d')
 NO_THINK = set()
 
 
@@ -337,7 +344,8 @@ def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_
                     skip = True
                     break
                 except urllib.error.HTTPError as e:
-                    msg = e.read().decode(errors='replace')[:300]
+                    full = e.read().decode(errors='replace')
+                    msg = full[:300]
                     errors.append(f'{model} · {name}: HTTP {e.code} {msg}')
                     if e.code == 400 and 'thinkingConfig' in body['generationConfig'] and 'think' in msg.lower():
                         del body['generationConfig']['thinkingConfig']      # 이 모델은 thinkingLevel 을 모름 → 빼고 다시
@@ -350,10 +358,12 @@ def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_
                         skip = True
                         break
                     if e.code == 429:
-                        if attempt == 0 and 'per day' not in msg.lower() and 'PerDay' not in msg:
+                        if attempt == 0 and 'PerMinute' in full and 'PerDay' not in full:
                             time.sleep(20)          # 분당 한도 → 잠깐 쉬고 한 번 더
                             continue
                         SPENT.add((name, model))
+                        if 'PerMinute' not in full:
+                            NEW_SPENT[f'{name}|{model}'] = quota_day()
                         print(f'[한도] {name} · {model} → 다음 키')
                         break
                     if e.code in (500, 503) and attempt == 0:
@@ -385,6 +395,10 @@ def load_store():
     s.setdefault('letters', {})
     s.setdefault('memory', {'summary': '', 'upto': ''})
     STORE_REF['s'] = s
+    day = quota_day()
+    for k, v in (s.get('quota_spent') or {}).items():       # 오늘 이미 한도 찬 (키, 모델)은 부르지도 않고 건너뜀
+        if v == day and '|' in k:
+            SPENT.add(tuple(k.split('|', 1)))
     OOC[:] = [m.strip() for r in s['chat'] if r.get('from') == 'me'
               for m in OOC_RE.findall(str(r.get('text') or '')) if m.strip()]
     view = []                       # AI 에게 보여 줄 땐 OOC 를 뺀 대화 (지시만 있던 메시지는 없는 걸로)
@@ -1450,6 +1464,9 @@ def apply(store, patch):
         feed_apply(store, patch)
     if patch.get('trends') or patch.get('trend_hot') or patch.get('trend_posts'):
         trends_apply(store, patch)
+    if patch.get('quota_spent'):
+        d = quota_day()
+        store['quota_spent'] = {k: v for k, v in dict(store.get('quota_spent') or {}, **patch['quota_spent']).items() if v == d}
     if patch.get('trend_req_clear'):
         store.pop('trend_req', None)
     if patch.get('mood'):
@@ -1565,6 +1582,9 @@ def main():
             patch['push'] = {'title': C(cfg, 'ai_name'), 'body': '편지가 도착했어요 ✉️', 'tag': 'letter'}
         elif patch.get('reply'):
             patch['push'] = {'title': C(cfg, 'ai_name'), 'body': '편지에 답글이 달렸어요', 'tag': 'reply'}
+    if NEW_SPENT:
+        patch = dict(patch or {}, quota_spent=NEW_SPENT)
+        print(f"[한도 기억] {', '.join(NEW_SPENT)} → 오늘은 건너뜀")
     if patch and a.out:
         write_plain(a.out, patch)
         print('만들었어요.')

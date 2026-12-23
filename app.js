@@ -1231,9 +1231,15 @@
   function directMode() { var m = cfg.direct_mode; return m === 'off' || m === 'sns' || m === 'all' ? m : (cfg.direct_on === false ? 'off' : 'sns'); }
   function directOn(kind) { if (!directKeys().length) return false; var m = directMode(); return m === 'all' || (m === 'sns' && kind === 'feed'); }
   // 한 모델에 한 번 묻기 (키를 차례로). 성공하면 {text, model}, 아니면 이유를 던짐
+  // 오늘 하루 한도 찬 (키, 모델)은 기억해서 바로 건너뜀 (구글 한도는 미국 서부 자정 = 한국 오후 5시에 다시 참)
+  function qDay() { try { return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }); } catch (e) { return ''; } }
+  function qSpent() { try { var o = JSON.parse(localStorage.getItem('d_spent') || '{}'), d = qDay(), out = {}; Object.keys(o).forEach(function (k) { if (o[k] === d) out[k] = d; }); return out; } catch (e) { return {}; } }
+  function qMark(k) { try { var o = qSpent(); o[k] = qDay(); localStorage.setItem('d_spent', JSON.stringify(o)); } catch (e) {} }
   async function geminiOne(model, system, prompt, o, ctlBox) {
-    var keys = directKeys(), last = '';
+    var keys = directKeys(), last = '', spent = qSpent();
     for (var k = 0; k < keys.length; k++) {
+      var qk = model + '|' + keys[k].slice(-6);
+      if (spent[qk]) { last = 'HTTP 429 (할당량 · 오늘 이미)'; continue; }
       var body = { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: prompt }] }],
         generationConfig: { temperature: +cfg.temperature || 0.95, maxOutputTokens: o.max || 2048, thinkingConfig: { thinkingLevel: o.think || 'low' } },
         safetySettings: D_SAFETY };     // GitHub 쪽과 같은 안전 설정 (기본값은 더 깐깐해서 말투가 순해짐)
@@ -1252,7 +1258,9 @@
             if (txt) return { text: txt, model: model };
             last = '빈 답'; break;
           }
-          var msg = ''; try { msg = (await r.text()).slice(0, 300); } catch (e) {}
+          var full = ''; try { full = await r.text(); } catch (e) {}
+          var msg = full.slice(0, 300);
+          if (r.status === 429 && full.indexOf('PerMinute') < 0) qMark(qk);
           if (r.status === 400 && /think/i.test(msg) && body.generationConfig.thinkingConfig) { delete body.generationConfig.thinkingConfig; continue; }
           last = 'HTTP ' + r.status + (r.status === 400 && /API key/i.test(msg) ? ' (키가 맞지 않아요)' : r.status === 429 ? ' (할당량)' : r.status === 503 ? ' (붐빔)' : r.status === 404 ? ' (모델 이름)' : '');
           if (r.status === 503 && tries === 0) { await sleep(1500); continue; }
