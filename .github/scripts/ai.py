@@ -143,6 +143,68 @@ def today_note(cfg, day):
     return (' (' + ' · '.join(bits) + ')') if bits else ''
 
 
+
+# ---------------------------------------------------------------- 우리 알 (펫) — app.js 의 PET_ 와 같은 규칙
+PET_DECAY = {'hunger': 4, 'clean': 3, 'mood': 3, 'energy': 2}          # 시간당 줄어드는 양
+PET_EFFECT = {'feed': ('hunger', 35), 'wash': ('clean', 40), 'play': ('mood', 30), 'sleep': ('energy', 50)}
+PET_WORD = {'feed': '밥 줬어요 🍓', 'wash': '씻겼어요 🛁', 'play': '놀아 줬어요 🧸', 'sleep': '재웠어요 💤'}
+
+
+def PET_ACT_OF(word):
+    w = word.strip()
+    for k, keys in (('feed', ('밥', '먹', '간식', '우유')), ('wash', ('씻', '목욕')), ('play', ('놀', '장난')), ('sleep', ('재우', '잠', '재워'))):
+        if any(x in w for x in keys):
+            return k
+    return None
+
+
+def pet_now(pet, at=None):
+    """시간이 흐른 만큼 게이지를 깎은 복사본"""
+    st = dict(pet.get('stats') or {})
+    try:
+        h = max(0, (datetime.fromisoformat(at or stamp()) - datetime.fromisoformat(pet.get('tick_at') or stamp())).total_seconds() / 3600)
+    except Exception:
+        h = 0
+    for k, v in PET_DECAY.items():
+        st[k] = max(0, round(st.get(k, 70) - v * h))
+    return st
+
+
+def pet_act(store, act, who, at):
+    pet = store.get('pet')
+    if not pet or act not in PET_EFFECT:
+        return
+    st = pet_now(pet, at)
+    k, v = PET_EFFECT[act]
+    st[k] = min(100, st[k] + v)
+    if act == 'play':
+        st['energy'] = max(0, st['energy'] - 10)
+    pet['stats'], pet['tick_at'] = st, at
+    pet['growth'] = pet.get('growth', 0) + 3
+    c = pet.setdefault('care', {})
+    c[act] = c.get(act, 0) + 1
+    c[who] = c.get(who, 0) + 1
+    hr = int(at[11:13]) if len(at) > 13 else 12
+    if hr < 5:
+        c['night'] = c.get('night', 0) + 1
+    pet['log'] = (pet.get('log') or []) + [{'at': at, 'who': who, 'act': act}]
+    pet['log'] = pet['log'][-60:]
+
+
+def pet_digest(store, cfg):
+    pet = store.get('pet')
+    if not pet:
+        return ''
+    st, u = pet_now(pet), C(cfg, 'user_name')
+    stage = {'egg': '알', 'baby': '아기', 'adult': '다 큰 아이'}.get(pet.get('stage'), '알')
+    name = pet.get('name') or ('이름 없음' if pet.get('stage') != 'egg' else '아직 알')
+    low = [w for k, w in (('hunger', '배고파함'), ('clean', '꼬질꼬질함'), ('mood', '심심해함'), ('energy', '졸려함')) if st.get(k, 70) < 30]
+    last = (pet.get('log') or [])[-1:] 
+    lt = f" · 마지막 돌봄: {u if last[0]['who'] == 'me' else '너'}가 {PET_WORD[last[0]['act']][:-2]}" if last else ''
+    return fix_josa(f"- 둘이 같이 키우는 {stage}: {name}{(' (' + pet['species'] + ')') if pet.get('species') else ''} · 배부름 {st['hunger']} 깨끗함 {st['clean']} 기분 {st['mood']} 기운 {st['energy']}" +
+                    (f" · 지금 {', '.join(low)}" if low else '') + lt)
+
+
 def phone_digest(store, cfg):
     """네 폰 기록 (쇼핑·위치·검색·영상) — {u}도 '세가 폰'에서 볼 수 있음. 대화에 가끔 자연스럽게"""
     ph, u, out = store.get('phone') or {}, C(cfg, 'user_name'), []
@@ -156,6 +218,9 @@ def phone_digest(store, cfg):
         out.append('- 최근 검색: ' + ' / '.join(w))
     for v in (ph.get('vid') or [])[-3:]:
         out.append(f"- 같이 쓰는 영상 계정: {u if v.get('who') == 'me' else '네'}가 본 '{clip(v.get('title') or '', 40)}'")
+    pd = pet_digest(store, cfg)
+    if pd:
+        out.append(pd)
     bt = [f"'{clip(x.get('title') or '', 30)}'" for x in ((store.get('board') or {}).get('posts') or []) if not x.get('mine') and not x.get('hot')][-2:]
     if bt:
         out.append('- 익명 게시판(썰판)에 너희 얘기 글이 돌아: ' + ', '.join(bt))
@@ -576,6 +641,7 @@ def _line(key):
     return re.compile(r'^[ \t]*[`*_\[(]*[ \t]*(?:' + key + r')[ \t]*[`*_\])]*[ \t]*[:：][ \t]*[`*_]*[ \t]*(.+?)[ \t]*[`*_\])]*[ \t]*$', re.M)
 MOOD_RE = _line('기분')
 STATUS_RE = _line(r'상태(?:[ \t]*메시지)?')
+PETCARE_RE = _line('돌보기')
 MOOD_CHOICES = '😊 기분 좋음 / 🥰 설렘 / 😌 평온 / 😴 졸림 / 🥺 보고 싶음 / 😤 삐짐 / 😢 서운 / 😳 부끄 / 🙄 귀찮음 / 😏 장난기 / 🔥 신남 / 😰 걱정'
 STATUS_EVERY = 6                # 답장 몇 번에 한 번쯤 상태 메시지를 바꿀지
 PHOTO_NUDGE = 0.4               # 선톡이 사진 일기일 확률
@@ -590,6 +656,8 @@ PHOTO_DETAIL = ("- 사진을 보낼 때는 설명에 장소, 시간대, 날씨, 
 
 def extra_rules(cfg, store, u, status_p, photo_force=False):
     out = ''
+    if store.get('pet'):
+        out += fix_josa(f"\n- 둘이 같이 키우는 아기(네 폰 기록에 상태가 있어) 얘기가 나왔거나 네가 직접 챙겨 줬다면, 대사 뒤 기분 줄 앞에 `돌보기: 밥` (밥/씻기/놀기/재우기 중 하나) 줄을 따로 쓸 수 있어. 진짜 챙겨 준 걸로 기록돼. 자주는 말고, 배고파하거나 할 때.")
     if C(cfg, 'mood_on'):
         out += f"\n- 맨 마지막 줄에는 지금 네 기분을 `기분: (이모지 하나) (두세 글자)`로 써. 상태·메모·가챠·선물 줄을 쓰라고 했으면 그 줄들은 전부 기분 줄 앞에 따로따로 쓰고, 하나도 빼먹지 마. 화면 위에 작게 표시돼 (예: {MOOD_CHOICES}). 대사에서 기분 얘기를 따로 할 필요는 없어."
     if C(cfg, 'status_on') and random.random() < status_p:
@@ -620,6 +688,12 @@ def take_extras(text, at):
             ex['mood'] = {'e': e.group(1), 't': e.group(2)[:8], 'at': at}
         else:
             ex['mood'] = {'e': '', 't': m[:8], 'at': at}
+    cares = [x.strip() for x in PETCARE_RE.findall(text) if x.strip()]
+    text = PETCARE_RE.sub('', text)
+    if cares:
+        acts = [a for a in (PET_ACT_OF(c) for c in cares) if a]
+        if acts:
+            ex['pet_care'] = {'acts': acts[:2], 'at': at}
     if sts:
         ex['status'] = {'text': sts[-1].strip('"\'“”')[:40], 'at': at}
     print(f"[표시 줄] 기분 {'있음' if moods else '없음'} · 상태 {'있음' if sts else '없음'}")      # 내용은 안 찍음 (로그는 공개)
@@ -1507,6 +1581,9 @@ def apply(store, patch):
         feed_apply(store, patch)
     if patch.get('trends') or patch.get('trend_hot') or patch.get('trend_posts'):
         trends_apply(store, patch)
+    if patch.get('pet_care'):
+        for a in patch['pet_care']['acts']:
+            pet_act(store, a, 'ai', patch['pet_care']['at'])
     if patch.get('quota_spent'):
         d = quota_day()
         store['quota_spent'] = {k: v for k, v in dict(store.get('quota_spent') or {}, **patch['quota_spent']).items() if v == d}

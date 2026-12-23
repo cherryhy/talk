@@ -1310,7 +1310,7 @@
   var D_LINE = function (key) { return new RegExp('^[ \\t]*[`*_\\[(]*[ \\t]*(?:' + key + ')[ \\t]*[`*_\\])]*[ \\t]*[:：].*$', 'gm'); };
   function callLines(text, cid, model, at) {
     text = String(text || '');
-    ['반응', '기분', '상태(?:[ \\t]*메시지)?', '(?:비밀[ \\t]*)?메모', '가챠', '선물'].forEach(function (k) { text = text.replace(D_LINE(k), ''); });
+    ['반응', '기분', '상태(?:[ \\t]*메시지)?', '(?:비밀[ \\t]*)?메모', '가챠', '선물', '돌보기'].forEach(function (k) { text = text.replace(D_LINE(k), ''); });
     text = text.replace(/\[\s*이모티콘\s*[:：][^\]]*\]/g, '');
     var name = aiName().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), rows = [];
     text.split(/\n+/).forEach(function (l) {
@@ -1476,6 +1476,7 @@
     var liked = TL ? (store.feed || []).filter(function (q) { return q.by === 'secret' && q.liked_me && q.like_told === false; }).slice(-2) : [];
     if (liked.length) p += dJosa('\n- ' + u + '이(가) 네 비계 글 ' + liked.map(function (q) { return '"' + String(q.text || (q.rt || {}).text || '').slice(0, 50) + '"' + (q.rt && !q.text ? ' (알티한 글)' : ''); }).join(' / ') + '에 마음(좋아요)을 찍었어. 이번 답장 어딘가에서 네 성격대로 자연스럽게 아는 척해 (예: 너 그거 마음 찍었더라). 대화 흐름이 어색하지 않게.');
     if (TL && (store.feed || []).length) p += dJosa('\n- 참고로 요즘 네 SNS(공계·비계)와 ' + u + ' 계정에 올라온 글이야. ' + u + '이(가) 그 얘기를 하면 알아듣고 자연스럽게 받아쳐:\n') + dFeedDigest(5).split('\n').map(function (l) { return '  ' + l; }).join('\n');
+    if (store.pet) p += dJosa('\n- 둘이 같이 키우는 아기(네 폰 기록에 상태가 있어) 얘기가 나왔거나 네가 직접 챙겨 줬다면, 대사 뒤 기분 줄 앞에 `돌보기: 밥` (밥/씻기/놀기/재우기 중 하나) 줄을 따로 쓸 수 있어. 진짜 챙겨 준 걸로 기록돼. 자주는 말고, 배고파하거나 할 때.');
     if (cfg.mood_on !== false) p += '\n- 맨 마지막 줄에는 지금 네 기분을 `기분: (이모지 하나) (두세 글자)`로 써. 상태·메모·가챠·선물 줄을 쓰라고 했으면 그 줄들은 전부 기분 줄 앞에 따로따로 쓰고, 하나도 빼먹지 마. 화면 위에 작게 표시돼 (예: ' + D_MOOD_CHOICES + '). 대사에서 기분 얘기를 따로 할 필요는 없어.';
     if (cfg.status_on !== false && R() < 1 / 6) p += dJosa('\n- 이번엔 메신저 프로필 상태 메시지도 꼭 바꿔. 대사 다 쓴 뒤, 기분 줄 바로 앞에 `상태: (20자 안쪽 한 줄)`을 따로 한 줄로 써. 지금 네 상황이나 기분을 네 말투로, 지금 것과 다르게 (지금 상태 메시지: ' + (((store.status || {}).text) || '(없음)') + '). 대사에서 상태 메시지 얘기는 하지 마.');
     if (cfg.photo_diary_on !== false) {
@@ -1498,6 +1499,7 @@
     t = dTake(text, '(?:비밀[ \\t]*)?메모'); text = t.text; var memos = t.got;
     t = dTake(text, '기분'); text = t.text; var moods = t.got;
     t = dTake(text, '상태(?:[ \\t]*메시지)?'); text = t.text; var sts = t.got;
+    t = dTake(text, '돌보기'); text = t.text; var cares = t.got.map(function (w) { return /밥|먹|간식|우유/.test(w) ? 'feed' : /씻|목욕/.test(w) ? 'wash' : /놀|장난/.test(w) ? 'play' : /재우|잠|재워/.test(w) ? 'sleep' : null; }).filter(Boolean).slice(0, 2);
     var rows = dRows(dBubbles(text.trim()), at, res.model);
     var upd = { rows: rows, upto: pending.map(function (r) { return r.at; }).sort().pop() };
     if (emoji && cfg.react_on !== false) upd.react = [pending[pending.length - 1].id, emoji];
@@ -1524,6 +1526,7 @@
       if (upd.memo) d.memos = (d.memos || []).concat([upd.memo]).slice(-300);
       if (upd.mood) { d.mood = upd.mood; if (upd.mood.e) { d.mood_log = d.mood_log || {}; d.mood_log[String(upd.mood.at || stamp()).slice(0, 10)] = upd.mood.e; } }
       if (upd.status) d.status = upd.status;
+      if (cares.length && d.pet) cares.forEach(function (c) { petAct(d, c, 'ai', at); });
       if (upd.photos.length) { var hv = {}; (d.photos || []).forEach(function (x) { hv[x.id] = 1; }); d.photos = (d.photos || []).concat(upd.photos.filter(function (x) { return !hv[x.id]; })).slice(-300); }
       if (upd.likeTold) (d.feed || []).forEach(function (q) { if (upd.likeTold.indexOf(q.id) >= 0) q.like_told = true; });
       var g = null;
@@ -1761,9 +1764,10 @@
     web: { name: '브라우저', bg: '#fff', html: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="#0a84ff" stroke-width="1.6"/><path d="M15.5 8.5 13 13l-4.5 2.5L11 11z" fill="#ff3b30"/><path d="M8.5 15.5 11 11l2 2z" fill="#0a84ff"/></svg>' },
     vid: { name: '유튭', bg: 'linear-gradient(160deg,#ff9ec4,#ff5c8a)', html: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5" fill="none" stroke="#fff" stroke-width="1.8"/><path d="M10.4 8.9v6.2l5.1-3.1z" fill="#fff"/></svg>' },
     gos: { name: '썰판', bg: 'linear-gradient(160deg,#ff6a6a,#e8263c)', html: '<svg viewBox="0 0 24 24"><path d="M4.5 6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H11l-4 3.5v-3.5h-.5a2 2 0 0 1-2-2z" fill="#fff"/><path d="M12 7.3c-.6 1.6-2 2.2-2 3.9a2 2 0 0 0 4 0c0-.9-.4-1.4-.8-1.9-.1.7-.5 1-.9 1 .3-1.2.2-2.2-.3-3z" fill="#e8263c"/></svg>' },
+    pet: { name: '우리 알', bg: 'linear-gradient(160deg,#fff1c9,#ffc8d8)', html: '<svg viewBox="0 0 24 24"><ellipse cx="12" cy="13" rx="6.5" ry="8" fill="#fff" stroke="#f0c9a8" stroke-width=".8"/><circle cx="9.6" cy="10.5" r="1.2" fill="#ffb3c8"/><circle cx="14" cy="15.5" r="1.5" fill="#ffd77a"/><path d="M8.5 12.6l1.6 1.2 1.3-1.5 1.4 1.4 1.3-1.2 1.4 1.1" fill="none" stroke="#c99a7a" stroke-width=".8"/></svg>' },
     set: { name: '설정', bg: 'linear-gradient(160deg,#a5adb8,#6b7480)', html: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="none" stroke="#fff" stroke-width="2"/><path d="M12 3.5v2.6M12 17.9v2.6M3.5 12h2.6M17.9 12h2.6M6 6l1.8 1.8M16.2 16.2 18 18M6 18l1.8-1.8M16.2 7.8 18 6" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>' }
   };
-  var PH_GRID = ['memo', 'photo', 'cal', 'shop', 'loc', 'web', 'vid', 'gos'], PH_DOCK = ['tl', 'set'];
+  var PH_GRID = ['memo', 'photo', 'cal', 'pet', 'shop', 'loc', 'web', 'vid', 'gos'], PH_DOCK = ['tl', 'set'];
   function phInit() {
     document.body.classList.add('ph-on');
     var home = document.createElement('div'); home.id = 'phHome'; home.className = 'ph-home';
@@ -1823,6 +1827,7 @@
     if (k === 'cal') { PH.month = today().slice(0, 7); PH.day = today(); PH.noted = false; }
     $('#phHome').hidden = true; $('#phApp').hidden = false;
     phPaint();
+    if (k === 'pet') { PH.petDex = false; PH.petCared = false; }
     if (k === 'gos') { PH.post = null; PH.gosTab = 'all'; if (!(store.board || {}).gos_at || Date.now() - Date.parse(store.board.gos_at) > 6 * 36e5) gosGen(false); return; }
     var stale = { shop: 12, loc: 2, web: 6, vid: 8 }[k];         // 오래됐으면 열 때 한 번 새로 (앱 키 한 번 씀)
     if (stale && phStale(k, stale)) phGen(k);
@@ -1845,6 +1850,7 @@
     if (PH.app === 'web') phWeb(body, act);
     if (PH.app === 'vid') phVid(body, act);
     if (PH.app === 'gos') phGos(body, act);
+    if (PH.app === 'pet') phPet(body, act);
   }
   // ---- 메모 (나만 봄)
   function phMemo(body, act) {
@@ -2044,6 +2050,24 @@
     if (e.target.closest('[data-moments]')) return phMoments();
     if ((b = e.target.closest('[data-couple]'))) { var off = !b.checked; try { await saveChat(function (d) { d.phone = d.phone || {}; d.phone.couple_off = off; }, '커플 기념일 보기'); phPaint(); } catch (er) { handleErr(er); } return; }
     if ((b = e.target.closest('[data-order]'))) return phOrder(b.dataset.order);
+    if ((b = e.target.closest('[data-petact]'))) return petDo(b.dataset.petact);
+    if (e.target.closest('[data-petask]')) return petAskNames();
+    if (e.target.closest('[data-petnew]')) {
+      try { await saveChat(function (d) { var dx = d.pet && d.pet.dex || []; d.pet = { stage: 'egg', growth: 0, stats: { hunger: 80, clean: 80, mood: 80, energy: 80 }, tick_at: stamp(), born_at: stamp(), seen_at: stamp(), care: {}, log: [], dex: dx }; }, '우리 알 받기'); phPaint(); toast('알을 받았어요 🥚 따뜻하게 돌봐 주세요'); } catch (er) { handleErr(er); }
+      return;
+    }
+    if ((b = e.target.closest('[data-petname]'))) {
+      var nm = b.dataset.petname;
+      if (!nm) { nm = await ask({ title: '이름 짓기', text: aiName() + '도 이 이름으로 불러요.', input: '', ok: '정하기' }); nm = String(nm || '').trim().slice(0, 12); if (!nm) return; }
+      try { await saveChat(function (d) { if (d.pet) { d.pet.name = nm; d.pet.names = []; } }, '우리 아이 이름'); phPaint(); toast(nm + '! 좋은 이름이에요 💗'); } catch (er) { handleErr(er); }
+      return;
+    }
+    if (e.target.closest('[data-petdone]')) {
+      if (!(await ask({ title: '도감에 남기기', text: (store.pet.name || store.pet.species) + '을(를) 도감에 남기고 새 알을 받을까요?', ok: '남기기' }))) return;
+      try { await saveChat(function (d) { var pt = d.pet; if (!pt) return; var dx = (pt.dex || []).concat([{ name: pt.name || '', species: pt.species, e: pt.e, born: pt.hatch_at, grown: stamp() }]);
+        d.pet = { stage: 'egg', growth: 0, stats: { hunger: 80, clean: 80, mood: 80, energy: 80 }, tick_at: stamp(), born_at: stamp(), seen_at: stamp(), care: {}, log: [], dex: dx }; }, '도감 · 새 알'); phPaint(); toast('새 알이 왔어요 🥚'); } catch (er) { handleErr(er); }
+      return;
+    }
     if ((b = e.target.closest('[data-gtab]'))) {
       if (b.dataset.gtab === 'hot' && !gosAdult()) {
         if (!(await ask({ title: '🔥 후끈 탭', text: '성인만 볼 수 있어요. 만 19세 이상인가요?\n(수위는 암시까지만이에요)', ok: '네, 성인이에요' }))) return;
@@ -2094,6 +2118,12 @@
     (ph.shop || []).slice(-3).forEach(function (o) { out.push('- 주문: ' + o.item + ' (' + o.status + ')' + (o.note ? ' — ' + String(o.note).slice(0, 40) : '')); });
     var w = (ph.web || []).slice(-4).map(function (x) { return x.q; }).filter(Boolean); if (w.length) out.push('- 최근 검색: ' + w.join(' / '));
     (ph.vid || []).slice(-3).forEach(function (v) { out.push("- 같이 쓰는 영상 계정: " + (v.who === 'me' ? u : '네') + "가 본 '" + String(v.title || '').slice(0, 40) + "'"); });
+    if (store.pet) {
+      var pst = petNow(store.pet), pp = store.pet, lowW = [['hunger', '배고파함'], ['clean', '꼬질꼬질함'], ['mood', '심심해함'], ['energy', '졸려함']].filter(function (x) { return pst[x[0]] < 30; }).map(function (x) { return x[1]; });
+      var ll = (pp.log || []).slice(-1)[0];
+      out.push('- 둘이 같이 키우는 ' + ({ egg: '알', baby: '아기', adult: '다 큰 아이' }[pp.stage] || '알') + ': ' + (pp.name || (pp.stage === 'egg' ? '아직 알' : '이름 없음')) + (pp.species ? ' (' + pp.species + ')' : '') +
+        ' · 배부름 ' + pst.hunger + ' 깨끗함 ' + pst.clean + ' 기분 ' + pst.mood + ' 기운 ' + pst.energy + (lowW.length ? ' · 지금 ' + lowW.join(', ') : '') + (ll ? ' · 마지막 돌봄: ' + (ll.who === 'me' ? u : '너') + '가 ' + PET_WORD[ll.act].slice(0, -2) : ''));
+    }
     var bt = (((store.board || {}).posts) || []).filter(function (p) { return !p.mine && !p.hot; }).slice(-2).map(function (p) { return "'" + String(p.title).slice(0, 30) + "'"; });
     if (bt.length) out.push('- 익명 게시판(썰판)에 너희 얘기 글이 돌아: ' + bt.join(', '));
     return out.length ? dJosa('# 네 폰 기록 (' + u + '도 네 폰을 들여다볼 수 있어. 물어보면 아는 척하고, 가끔 먼저 얘기해도 돼)\n' + out.join('\n') + '\n\n') : '';
@@ -2300,6 +2330,122 @@
           '</div><small>' + esc(p.mine ? '나 (익명)' : p.nick) + ' · ' + esc(tlAgo(p.at)) + ' · 조회 ' + shortNum(p.views) + ' · 👍 ' + p.likes + '</small></button>';
       }).join('') : (PH_BUSY[key] ? '' : '<p class="empty" style="margin-top:25%">아직 글이 없어요<br>오른쪽 위 ↻ 를 눌러 보세요</p>')) +
       '<button class="gs-fab" data-gwrite="1">✏️ 글쓰기</button>';
+  }
+
+  // ---- 🥚 우리 알: 둘이 같이 키우는 아이 (돌보기는 공짜, 옹알이·이름 후보만 앱 키). ai.py 의 PET_ 와 같은 규칙
+  var PET_DECAY = { hunger: 4, clean: 3, mood: 3, energy: 2 }, PET_EFFECT = { feed: ['hunger', 35], wash: ['clean', 40], play: ['mood', 30], sleep: ['energy', 50] };
+  var PET_WORD = { feed: '밥 줬어요 🍓', wash: '씻겼어요 🛁', play: '놀아 줬어요 🧸', sleep: '재웠어요 💤' }, PET_HATCH = 24, PET_ADULT = 150;
+  var PET_KIND = { night: ['밤부엉이', '🦉'], feed: ['딸기 냥이', '🐱'], wash: ['구름 오리', '🐥'], play: ['솜뭉치 토끼', '🐰'], sleep: ['꿀잠 곰', '🐻'] };
+  function petNow(pet, at) {
+    var st = Object.assign({}, pet.stats || {}), h = Math.max(0, (Date.parse(at || stamp()) - Date.parse(pet.tick_at || stamp())) / 36e5);
+    Object.keys(PET_DECAY).forEach(function (k) { st[k] = Math.max(0, Math.round((st[k] == null ? 70 : st[k]) - PET_DECAY[k] * h)); });
+    return st;
+  }
+  function petAct(d, act, who, at, logAt) {      // d = 저장본. 성장·부화까지
+    var pet = d.pet; if (!pet || !PET_EFFECT[act]) return null;
+    var st = petNow(pet, at), e = PET_EFFECT[act];
+    st[e[0]] = Math.min(100, st[e[0]] + e[1]); if (act === 'play') st.energy = Math.max(0, st.energy - 10);
+    pet.stats = st; pet.tick_at = at; pet.growth = (pet.growth || 0) + 3;
+    var c = pet.care = pet.care || {}; c[act] = (c[act] || 0) + 1; c[who] = (c[who] || 0) + 1;
+    if (+String(logAt || at).slice(11, 13) < 5) c.night = (c.night || 0) + 1;
+    pet.log = (pet.log || []).concat([{ at: logAt || at, who: who, act: act }]).slice(-60);
+    var ev = null;
+    if (pet.stage === 'egg' && pet.growth >= PET_HATCH) {
+      var k = (c.night || 0) >= 3 ? 'night' : ['feed', 'wash', 'play', 'sleep'].sort(function (a, b) { return (c[b] || 0) - (c[a] || 0); })[0];
+      pet.stage = 'baby'; pet.kind = k; pet.species = PET_KIND[k][0]; pet.e = PET_KIND[k][1]; pet.hatch_at = at; ev = 'hatch';
+    } else if (pet.stage === 'baby' && pet.growth >= PET_ADULT) { pet.stage = 'adult'; pet.adult_at = at; ev = 'adult'; }
+    return ev;
+  }
+  function petEggSVG(g) {
+    var cr = g >= 18 ? '<path d="M30 52l8 6 6-8 7 7 6-6 8 6" fill="none" stroke="#b98a6a" stroke-width="2.4" stroke-linejoin="round"/><path d="M44 50l-3 9M62 51l3 8" stroke="#b98a6a" stroke-width="2"/>' : g >= 9 ? '<path d="M38 50l6 6 6-7 6 6" fill="none" stroke="#b98a6a" stroke-width="2.2" stroke-linejoin="round"/>' : '';
+    return '<svg viewBox="0 0 100 110" class="pet-egg' + (g >= 18 ? ' shake' : '') + '"><ellipse cx="50" cy="60" rx="34" ry="42" fill="#fff8ef" stroke="#f3d9c4" stroke-width="2"/>' +
+      '<circle cx="36" cy="42" r="5" fill="#ffd1df"/><circle cx="64" cy="70" r="7" fill="#ffd1df"/><circle cx="58" cy="36" r="3.5" fill="#ffe6a8"/><circle cx="38" cy="78" r="4" fill="#ffe6a8"/>' + cr + '</svg>';
+  }
+  function petPctBar(k, v) { var lab = { hunger: '🍓 배부름', clean: '🫧 깨끗함', mood: '💗 기분', energy: '⚡ 기운' }[k]; return '<div class="pet-g"><span>' + lab + '</span><div><i style="width:' + v + '%" class="' + (v < 30 ? 'low' : '') + '"></i></div><em>' + v + '</em></div>'; }
+  function phPet(body, act) {
+    var pet = store.pet, u = userName(), a = aiName();
+    act.hidden = false; act.textContent = '도감'; act.onclick = function () { PH.petDex = !PH.petDex; phPaint(); };
+    if (PH.petDex) {
+      act.textContent = '닫기';
+      var dx = pet && pet.dex || [];
+      body.innerHTML = '<div class="ph-hint">📖 지금까지 키운 아이들</div>' + (dx.length ? '<div class="pet-dex">' + dx.map(function (x) { return '<div><i>' + esc(x.e) + '</i><b>' + esc(x.name || x.species) + '</b><span>' + esc(x.species) + '<br>' + esc(shortDay(x.born)) + ' ~ ' + esc(shortDay(x.grown)) + '</span></div>'; }).join('') + '</div>' : '<p class="empty" style="margin-top:30%">아직 다 키운 아이가 없어요</p>');
+      return;
+    }
+    if (!pet) {
+      body.innerHTML = '<div class="pet-start">' + petEggSVG(0) + '<p>' + esc(dJosa(a + '와(과) 같이 키울 알이 도착했어요')) + '</p><button class="pet-big" data-petnew="1">🥚 알 받기</button><p class="ph-hint">밥 주기·씻기기·놀아 주기·재우기로 돌보면 부화해요.<br>' + esc(dJosa(a + '도 몰래 돌보고, 카톡에서 아이 얘기를 해요.')) + '</p></div>';
+      return;
+    }
+    var st = petNow(pet), stg = pet.stage, low = st.hunger < 30 ? '배고파요…' : st.clean < 30 ? '꼬질꼬질…' : st.energy < 30 ? '졸려요…' : st.mood < 30 ? '심심해…' : '';
+    var face = stg === 'egg' ? petEggSVG(pet.growth || 0) : '<div class="pet-mon ' + stg + (low ? ' sad' : '') + '">' + esc(pet.e) + (stg === 'baby' ? '<small>🍼</small>' : '') + '</div>';
+    var need = stg === 'egg' ? PET_HATCH : stg === 'baby' ? PET_ADULT : 0, g = pet.growth || 0;
+    var h = '<div class="pet-stage"><div class="pet-sky"></div>' + face +
+      (pet.babble && pet.babble.day === today() && stg !== 'egg' ? '<div class="pet-say">' + esc(pet.babble.text) + '</div>' : low ? '<div class="pet-say low">' + esc(low) + '</div>' : '') + '</div>' +
+      '<div class="pet-name">' + (stg === 'egg' ? '<b>우리 알</b><span>' + (g >= 18 ? '곧 태어날 것 같아요! 🐣' : g >= 9 ? '안에서 꼼지락거려요' : '따뜻하게 품는 중') + '</span>'
+        : '<b>' + esc(pet.name || '이름 없음') + '</b><span>' + esc(pet.species) + ' · ' + (stg === 'baby' ? '아기' : '다 컸어요') + ' · 태어난 지 ' + Math.max(1, Math.floor((Date.now() - Date.parse(pet.hatch_at)) / 864e5) + 1) + '일</span>') + '</div>' +
+      (need ? '<div class="pet-grow"><i style="width:' + Math.min(100, Math.round(g / need * 100)) + '%"></i><span>' + (stg === 'egg' ? '부화까지' : '어른까지') + ' ' + Math.max(0, need - g) + '</span></div>' : '') +
+      (stg !== 'egg' && !pet.name ? '<div class="pet-names">' + (pet.names && pet.names.length ? '<span>' + esc(dJosa(a + '이(가) 생각한 이름')) + '</span>' + pet.names.map(function (n) { return '<button data-petname="' + esc(n) + '">' + esc(n) + '</button>'; }).join('') : '') +
+        '<button class="mine" data-petname="">✏️ 직접 짓기</button>' + (pet.names && pet.names.length ? '' : '<button data-petask="1">' + (PH_BUSY.petname ? '생각하는 중…' : '💭 ' + esc(dJosa(a + '한테 이름 물어보기'))) + '</button>') + '</div>' : '') +
+      '<div class="pet-gs">' + ['hunger', 'clean', 'mood', 'energy'].map(function (k) { return petPctBar(k, st[k]); }).join('') + '</div>' +
+      '<div class="pet-acts">' + [['feed', '🍓', '밥'], ['wash', '🛁', '씻기'], ['play', '🧸', '놀기'], ['sleep', '💤', '재우기']].map(function (x) { return '<button data-petact="' + x[0] + '"><i>' + x[1] + '</i>' + x[2] + '</button>'; }).join('') + '</div>' +
+      (stg === 'adult' ? '<button class="pet-big soft" data-petdone="1">📖 도감에 남기고 새 알 받기</button>' : '') +
+      '<div class="pet-log"><b>돌봄 기록</b>' + ((pet.log || []).slice(-12).reverse().map(function (l) { return '<div class="' + l.who + '"><em>' + esc((l.at.slice(0, 10) === today() ? '' : shortDay(l.at) + ' ') + hm(l.at)) + '</em><span>' + esc(l.who === 'ai' ? a : u) + iga(l.who === 'ai' ? a : u) + ' ' + esc(PET_WORD[l.act]) + '</span></div>'; }).join('') || '<p class="ph-none">아직 기록이 없어요</p>') + '</div>';
+    body.innerHTML = h;
+    petBabble(); petSecretCare();
+  }
+  async function petDo(actK) {
+    if (!store.pet) return;
+    var st = petNow(store.pet), e = PET_EFFECT[actK];
+    if (st[e[0]] >= 100) return toast({ feed: '배불러서 안 먹어요 😤', wash: '이미 반짝반짝해요 ✨', play: '지금은 실컷 놀았어요', sleep: '하나도 안 졸리대요' }[actK]);
+    var at = stamp(), ev = null;
+    try {
+      await saveChat(function (d) { if (!d.pet) d.pet = JSON.parse(JSON.stringify(store.pet)); ev = petAct(d, actK, 'me', at); }, '우리 알 돌보기');
+      phPaint();
+      if (ev === 'hatch') petCelebrate('🐣 태어났어요!', store.pet.e, dJosa(store.pet.species + '이(가) 태어났어요. 이름을 지어 주세요!'));
+      else if (ev === 'adult') petCelebrate('🎉 다 컸어요!', store.pet.e, (store.pet.name || store.pet.species) + ' 이제 어른이에요.');
+      else toast({ feed: '냠냠 🍓', wash: '보송보송 🫧', play: '꺄르르 🧸', sleep: '쿨쿨 💤' }[actK], 1200);
+    } catch (er) { handleErr(er); }
+  }
+  function petCelebrate(t, e, m) {
+    fxOpen('<div class="pet-cel"><div class="pet-mon baby pop">' + esc(e) + '</div><b>' + esc(t) + '</b><p>' + esc(m) + '</p></div><button class="btn" id="pdOk">좋아!</button>');
+    $('#pdOk').onclick = fxClose;
+  }
+  // 세가도 몰래 돌봄: 마지막으로 본 뒤 몇 시간 지났으면, 그 사이 세가가 돌본 기록을 하나 남김 (AI 안 씀)
+  function petSecretCare() {
+    var pet = store.pet; if (!pet || PH.petCared) return;
+    PH.petCared = true;
+    var lastAi = (pet.log || []).filter(function (l) { return l.who === 'ai'; }).map(function (l) { return Date.parse(l.at); }).pop() || Date.parse(pet.born_at || stamp());
+    var seen = Date.parse(pet.seen_at || pet.born_at || stamp()), now = Date.now();
+    if (now - lastAi < 4 * 36e5 || now - seen < 2 * 36e5 || Math.random() > 0.7) { saveChat(function (d) { if (d.pet) d.pet.seen_at = stamp(); }, '우리 알 확인').catch(function () {}); return; }
+    var st = petNow(pet), act = ['feed', 'wash', 'play', 'sleep'].sort(function (x, y) { return st[PET_EFFECT[x][0]] - st[PET_EFFECT[y][0]]; })[0];
+    var when = stamp(new Date(seen + Math.random() * (now - seen))), ev = null;
+    saveChat(function (d) { if (!d.pet) return; ev = petAct(d, act, 'ai', stamp(), when); d.pet.seen_at = stamp(); }, '세가가 몰래 돌봄').then(function () {
+      toast(aiName() + iga(aiName()) + ' ' + hm(when) + '에 몰래 ' + PET_WORD[act], 3500); phPaint();
+      if (ev === 'hatch') petCelebrate('🐣 태어났어요!', store.pet.e, aiName() + iga(aiName()) + ' 돌보다가 태어났대요!');
+    }).catch(function () {});
+  }
+  // 하루 한 번 옹알이 (앱 키)
+  function petBabble() {
+    var pet = store.pet; if (!pet || pet.stage === 'egg' || PH_BUSY.babble || (pet.babble && pet.babble.day === today()) || !directKeys().length) return;
+    PH_BUSY.babble = true;
+    var u = userName(), a = aiName(), st = petNow(pet);
+    var p = '# 최근 대화\n' + dHistory() + '\n\n# 할 일\n' + dJosa(u + '와(과) 네(' + a + ')가 같이 키우는 ' + (pet.stage === 'baby' ? '아기' : '아이') + ' ' + (pet.name || pet.species) + '(' + pet.species + ' ' + pet.e + ')가 오늘 하는 한마디를 써 줘. ' +
+      (pet.stage === 'baby' ? '말 배우는 중이라 옹알이 섞인 짧은 말 (예: 엄마… 딸기… 쪼아!). ' : '짧은 말. ') + '가끔 ' + u + '(엄마)나 ' + a + '(아빠)의 말투·말버릇을 따라 해서 웃기게. 지금 상태: 배부름 ' + st.hunger + ', 기분 ' + st.mood + ', 기운 ' + st.energy + '. 20자 안쪽.\n- JSON 으로만: {"say":"..."}');
+    geminiDirect(dSystem(), p, { max: 256, timeout: 30000, hedge: 10000, json: true }).then(function (res) {
+      var t = String(dJSON(res.text).say || '').trim().slice(0, 40); if (!t) return;
+      return saveChat(function (d) { if (d.pet) d.pet.babble = { day: today(), text: t }; }, '우리 아이 옹알이').then(phPaint);
+    }).catch(function () {}).then(function () { PH_BUSY.babble = false; });
+  }
+  async function petAskNames() {
+    if (PH_BUSY.petname || !store.pet) return;
+    if (!directKeys().length) return toast('⚡ 설정에 앱 키를 넣어야 쓸 수 있어요', 3500);
+    PH_BUSY.petname = true; phPaint();
+    try {
+      var p = '# 최근 대화\n' + dHistory() + '\n\n# 할 일\n' + dJosa(userName() + '와(과) 같이 키우는 ' + store.pet.species + '(' + store.pet.e + ')가 막 태어났어. 네가 생각한 이름 후보 3개를 네 취향대로 (짧게, 부르기 좋게).\n- JSON 으로만: {"names":["...","...","..."]}');
+      var res = await geminiDirect(dSystem(), p, { max: 256, timeout: 30000, hedge: 10000, json: true });
+      var ns = (dJSON(res.text).names || []).map(function (n) { return String(n).trim().slice(0, 12); }).filter(Boolean).slice(0, 3);
+      if (ns.length) await saveChat(function (d) { if (d.pet) d.pet.names = ns; }, '이름 후보');
+    } catch (e) { toast('⚡ ' + snsFailText(e), 4000); }
+    finally { PH_BUSY.petname = false; phPaint(); }
   }
 
   async function setPhWall(file) {
