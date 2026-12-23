@@ -210,6 +210,7 @@
     if ($('#hSub')) updateBusy();
     if (call && call.cid) paintCall();
     if ($('#tabFeed') && $('#tabFeed').classList.contains('on')) renderFeed();
+    if (SNS && $('#phHome')) { if (!$('#phHome').hidden) phHome(); else if (PH.app && !PH.memo) phPaint(); }
     if ($('#tabGacha') && $('#tabGacha').classList.contains('on')) renderGacha();
   }
   async function reload(quiet) {
@@ -838,9 +839,9 @@
       bell.onclick = openSnsSet;
       var fab = document.createElement('button'); fab.className = 'tl-fab'; fab.id = 'tlFab'; fab.setAttribute('aria-label', '글쓰기'); fab.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
       fab.onclick = function () { writePost(); }; sec.appendChild(fab);
-      setTimeout(function () { goTab('tabFeed'); }, 0);
-      setTimeout(snsAutoPost, 5000);
-      document.addEventListener('visibilitychange', function () { if (!document.hidden) setTimeout(snsAutoPost, 5000); });
+      var hb = document.createElement('button'); hb.className = 'ph-tohome'; hb.textContent = '‹ 홈'; hb.onclick = phHome;
+      $('.bar', sec).insertBefore(hb, $('.bar', sec).firstChild);
+      document.addEventListener('visibilitychange', function () { if (!document.hidden && $('#phHome').hidden && $('#tabFeed').classList.contains('on')) setTimeout(snsAutoPost, 5000); });
     }
     $$('.tl-seg button', sec).forEach(function (x) { x.onclick = function () { if (tlView === 'search') $('#tlBody').innerHTML = ''; tlDetail = null; tlView = x.dataset.tl; tlOpen = null; tlTrend = null; renderFeed(); $('#tlBody').scrollTop = 0; }; });
     $('#tlNew').onclick = async function () {
@@ -1224,6 +1225,11 @@
       var past = new Date(Date.parse(day + 'T00:00:00Z') - k * 864e5).toISOString().slice(0, 10);
       dSpecial(past).forEach(function (x) { if (sp.indexOf(x) < 0) bits.push(x + ' → ' + (+past.slice(5, 7)) + '월 ' + (+past.slice(8)) + '일, ' + k + '일 전에 이미 지났어. 오늘은 그날이 아니야'); });
     }
+    var d0 = Date.parse(day + 'T00:00:00Z'), lo = new Date(d0 - 864e5).toISOString().slice(0, 10), hi = new Date(d0 + 14 * 864e5).toISOString().slice(0, 10);
+    (store.calendar || []).filter(function (e) { return e.date >= lo && e.date <= hi; }).sort(function (a, b) { return a.date < b.date ? -1 : 1; }).slice(0, 6).forEach(function (e) {
+      var k = Math.round((Date.parse(e.date + 'T00:00:00Z') - d0) / 864e5), when = k === 0 ? '오늘' : k === 1 ? '내일' : k === -1 ? '어제' : k + '일 뒤';
+      bits.push(userName() + ' 캘린더 일정: ' + (+e.date.slice(5, 7)) + '월 ' + (+e.date.slice(8)) + '일(' + when + ') ' + String(e.title || '').slice(0, 40));
+    });
     return bits.length ? ' (' + bits.join(' · ') + ')' : '';
   }
   function dDateLabel(day) { var d = new Date(day + 'T00:00:00Z'); return d.getUTCFullYear() + '년 ' + (d.getUTCMonth() + 1) + '월 ' + d.getUTCDate() + '일 ' + '일월화수목금토'[d.getUTCDay()] + '요일'; }
@@ -1741,6 +1747,187 @@
     } catch (e) { handleErr(e); }
     finally { TREND_BUSY = null; renderFeed(); }
   }
+
+  // ================================================================ 세가 폰 (sns.html): 아이폰 홈 화면 + 작은 앱들
+  //   폰은 앱 키(⚡)만 씀. 메모는 나만 봄, 캘린더 일정은 세가도 앎 (톡 프롬프트에 들어감).
+  var PH = { app: null, month: null, day: null, memo: null, wallURL: '', wallPath: '' };
+  var PH_ICON = {
+    tl: { name: '타임라인', bg: 'linear-gradient(160deg,#4cb2ff,#1d7fe0)', html: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.6" fill="none" stroke="#fff" stroke-width="2.2"/><path d="M15.6 12v1.3a2.4 2.4 0 0 0 4.8 0V12a8.4 8.4 0 1 0-3.3 6.7" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>' },
+    memo: { name: '메모', bg: 'linear-gradient(160deg,#fff 0 38%,#ffe27a 38%,#f5c518)', html: '<svg viewBox="0 0 24 24"><path d="M6 13h12M6 16.5h9" stroke="#c9a10c" stroke-width="1.6" stroke-linecap="round"/></svg>' },
+    photo: { name: '사진', bg: '#fff', html: '<svg viewBox="0 0 24 24">' + ['#ff9f0a', '#ffd60a', '#30d158', '#64d2ff', '#0a84ff', '#bf5af2', '#ff375f', '#ff453a'].map(function (c, i) { return '<ellipse cx="12" cy="7.2" rx="2.6" ry="4.6" fill="' + c + '" opacity=".85" transform="rotate(' + (i * 45) + ' 12 12)"/>'; }).join('') + '</svg>' },
+    cal: { name: '캘린더', bg: '#fff', html: '' },
+    set: { name: '설정', bg: 'linear-gradient(160deg,#a5adb8,#6b7480)', html: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="none" stroke="#fff" stroke-width="2"/><path d="M12 3.5v2.6M12 17.9v2.6M3.5 12h2.6M17.9 12h2.6M6 6l1.8 1.8M16.2 16.2 18 18M6 18l1.8-1.8M16.2 7.8 18 6" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>' }
+  };
+  var PH_GRID = ['memo', 'photo', 'cal'], PH_DOCK = ['tl', 'set'];
+  function phInit() {
+    document.body.classList.add('ph-on');
+    var home = document.createElement('div'); home.id = 'phHome'; home.className = 'ph-home';
+    home.innerHTML = '<div class="ph-wall" id="phWall"></div><div class="ph-clock"><div class="ph-date" id="phDate"></div><div class="ph-time" id="phTime"></div></div>' +
+      '<div class="ph-wg" id="phWg"></div><div class="ph-grid" id="phGrid"></div><div class="ph-dots"><i></i></div><div class="ph-dock" id="phDock"></div>';
+    document.body.appendChild(home);
+    var app = document.createElement('div'); app.id = 'phApp'; app.className = 'ph-app'; app.hidden = true;
+    app.innerHTML = '<header class="ph-bar"><button class="ph-back" id="phBack">‹ 홈</button><b id="phTitle"></b><button class="ph-act" id="phAct"></button></header><div class="ph-body" id="phBody"></div>';
+    document.body.appendChild(app);
+    $('#phBack').onclick = phBack;
+    home.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-ph]'); if (b) { b.classList.add('tap'); setTimeout(function () { b.classList.remove('tap'); phOpen(b.dataset.ph); }, 90); }
+      if (e.target.closest('[data-phev]')) phOpen('cal');
+    });
+    $('#phBody').addEventListener('click', phClick);
+    setInterval(function () { if (!$('#phHome').hidden) phClock(); }, 15000);
+    phHome();
+  }
+  function phClock() {
+    var n = new Date();
+    $('#phTime').textContent = n.getHours() + ':' + ('0' + n.getMinutes()).slice(-2);
+    $('#phDate').textContent = (n.getMonth() + 1) + '월 ' + n.getDate() + '일 ' + '일월화수목금토'[n.getDay()] + '요일';
+  }
+  function phIcon(k) {
+    var a = PH_ICON[k], inner = a.html;
+    if (k === 'cal') { var n = new Date(); inner = '<span class="ph-calw">' + '일월화수목금토'[n.getDay()] + '요일</span><span class="ph-cald">' + n.getDate() + '</span>'; }
+    return '<button class="ph-ic" data-ph="' + k + '"><span class="ph-sq" style="background:' + a.bg + '">' + inner + '</span><span class="ph-nm">' + a.name + '</span></button>';
+  }
+  function phUpcoming() {        // 다가오는 일정 (캘린더 + 기념일), 가까운 순
+    var t = today(), out = (store.calendar || []).filter(function (e) { return e.date >= t; }).map(function (e) { return [e.date, e.title]; });
+    nextSpecials().forEach(function (x) { out.push(x); });
+    return out.sort(function (a, b) { return a[0] < b[0] ? -1 : 1; });
+  }
+  function phDday(d) { var n = Math.round((Date.parse(d + 'T00:00:00Z') - Date.parse(today() + 'T00:00:00Z')) / 864e5); return n === 0 ? '오늘' : n > 0 ? 'D-' + n : 'D+' + (-n); }
+  function phHome() {
+    $('#phHome').hidden = false; $('#phApp').hidden = true; PH.app = null;
+    document.body.classList.add('ph-on');
+    phClock(); phWall();
+    var st = (store.status || {}).text || '', md = store.mood || {}, nx = phUpcoming()[0];
+    $('#phWg').innerHTML = '<div class="ph-w"><i class="av ph-wav" data-ai="1"></i><div><b>' + esc(aiName()) + '</b><span>' + esc(st || (md.t ? (md.e || '') + ' ' + md.t : '…')) + '</span></div></div>' +
+      (nx ? '<button class="ph-w ev" data-phev="1"><div><b>' + esc(phDday(nx[0])) + '</b><span>' + esc(nx[1]) + '</span></div></button>' : '');
+    $$('#phWg [data-ai]').forEach(paintAvatar);
+    $('#phGrid').innerHTML = PH_GRID.map(phIcon).join('');
+    $('#phDock').innerHTML = PH_DOCK.map(phIcon).join('');
+  }
+  function phWall() {
+    var p = cfg.ph_wall || '';
+    if (p !== PH.wallPath) { PH.wallPath = p; PH.wallURL = ''; if (p) Core.imageURL(p).then(function (u) { if (PH.wallPath === p) { PH.wallURL = u || ''; phWall(); } }).catch(function () {}); }
+    $('#phWall').style.backgroundImage = PH.wallURL ? 'url("' + PH.wallURL + '")' : '';
+    $('#phWall').classList.toggle('custom', !!PH.wallURL);
+  }
+  function phOpen(k) {
+    if (k === 'tl') { $('#phHome').hidden = true; $('#phApp').hidden = true; document.body.classList.remove('ph-on'); goTab('tabFeed'); renderFeed(); setTimeout(snsAutoPost, 3000); return; }
+    if (k === 'set') { openSnsSet(); return; }
+    PH.app = k; PH.memo = null;
+    if (k === 'cal') { PH.month = today().slice(0, 7); PH.day = today(); }
+    $('#phHome').hidden = true; $('#phApp').hidden = false;
+    phPaint();
+  }
+  function phBack() {
+    if (PH.app === 'memo' && PH.memo) return phMemoSave(true);
+    phHome();
+  }
+  function phPaint() {
+    if (!PH.app || $('#phApp').hidden) return;
+    var body = $('#phBody'), act = $('#phAct');
+    $('#phTitle').textContent = PH_ICON[PH.app].name; act.textContent = ''; act.onclick = null; act.hidden = true;
+    $('#phApp').dataset.app = PH.app;
+    if (PH.app === 'memo') phMemo(body, act);
+    if (PH.app === 'photo') phPhoto(body);
+    if (PH.app === 'cal') phCal(body, act);
+  }
+  // ---- 메모 (나만 봄)
+  function phMemo(body, act) {
+    if (PH.memo) {
+      var m = PH.memo === 'new' ? { text: '' } : (store.memos || []).filter(function (x) { return x.id === PH.memo; })[0] || { text: '' };
+      $('#phBack').textContent = '‹ 메모';
+      act.hidden = false; act.textContent = '완료'; act.onclick = function () { phMemoSave(false); };
+      body.innerHTML = '<textarea id="phMemoIn" class="ph-memo-in" placeholder="메모">' + esc(m.text || '') + '</textarea>' +
+        (PH.memo !== 'new' ? '<button class="ph-del" data-memodel="1">메모 삭제</button>' : '');
+      setTimeout(function () { var t = $('#phMemoIn'); if (t && PH.memo === 'new') t.focus(); }, 50);
+      return;
+    }
+    $('#phBack').textContent = '‹ 홈';
+    act.hidden = false; act.innerHTML = '<svg viewBox="0 0 24 24"><path d="M14.5 4.5l5 5L9 20H4v-5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>';
+    act.onclick = function () { PH.memo = 'new'; phPaint(); };
+    var ms = (store.memos || []).slice().sort(function (a, b) { return a.at < b.at ? 1 : -1; });
+    body.innerHTML = '<div class="ph-hint">🔒 메모는 나만 봐요. ' + esc(aiName()) + iga(aiName()) + ' 못 봐요.</div>' + (ms.length ? '<div class="ph-list">' + ms.map(function (m) {
+      var lines = String(m.text || '').split('\n'), t = lines[0] || '새로운 메모', rest = lines.slice(1).join(' ').trim();
+      return '<button class="ph-row" data-memo="' + esc(m.id) + '"><b>' + esc(t.slice(0, 40)) + '</b><span>' + esc(shortDay(m.at)) + '  ' + esc(rest.slice(0, 50) || '추가 텍스트 없음') + '</span></button>';
+    }).join('') + '</div>' : '<p class="empty" style="margin-top:30%">메모가 없어요<br>오른쪽 위 연필을 눌러 써 보세요</p>');
+  }
+  async function phMemoSave(back) {
+    var t = $('#phMemoIn') ? $('#phMemoIn').value.replace(/\s+$/, '') : '', id = PH.memo;
+    PH.memo = null; phPaint();
+    var old = id !== 'new' && (store.memos || []).filter(function (x) { return x.id === id; })[0];
+    if ((!t.trim() && id === 'new') || (old && old.text === t)) return;
+    try {
+      await saveChat(function (d) {
+        d.memos = d.memos || [];
+        if (id === 'new') d.memos.push({ id: uid('m'), text: t, at: stamp() });
+        else if (!t.trim()) d.memos = d.memos.filter(function (x) { return x.id !== id; });
+        else d.memos.forEach(function (x) { if (x.id === id) { x.text = t; x.at = stamp(); } });
+      }, '메모');
+      phPaint();
+    } catch (e) { handleErr(e); }
+  }
+  // ---- 사진 (세가가 보낸 사진 일기)
+  function phPhoto(body) {
+    var ps = photoList();
+    body.innerHTML = ps.length ? '<div class="ph-pgrid">' + ps.map(function (p) { return '<button class="ph-pic" data-pic2="' + esc(p.id) + '">' + sceneSVG(p.text, p.at, p.id) + '</button>'; }).join('') + '</div><p class="ph-cnt">사진 ' + ps.length + '장</p>'
+      : '<p class="empty" style="margin-top:30%">아직 사진이 없어요<br>' + esc(aiName()) + iga(aiName()) + ' 사진을 보내면 여기 모여요</p>';
+  }
+  // ---- 캘린더 (일정은 세가도 앎)
+  function phCal(body, act) {
+    act.hidden = false; act.textContent = '＋'; act.onclick = function () { phAddEvent(PH.day); };
+    var y = +PH.month.slice(0, 4), mo = +PH.month.slice(5, 7), first = new Date(Date.UTC(y, mo - 1, 1)).getUTCDay(), days = new Date(Date.UTC(y, mo, 0)).getUTCDate(), t = today();
+    var evs = store.calendar || [], h = '<div class="ph-calhd"><button data-mon="-1">‹</button><b>' + y + '년 ' + mo + '월</b><button data-mon="1">›</button></div><div class="ph-cal">' +
+      '일월화수목금토'.split('').map(function (w, i) { return '<span class="ph-wk' + (i === 0 ? ' sun' : '') + '">' + w + '</span>'; }).join('');
+    for (var i = 0; i < first; i++) h += '<span></span>';
+    for (var d = 1; d <= days; d++) {
+      var ds = PH.month + '-' + ('0' + d).slice(-2), has = evs.some(function (e) { return e.date === ds; }) || dSpecial(ds).length;
+      h += '<button class="ph-d' + (ds === t ? ' today' : '') + (ds === PH.day ? ' sel' : '') + ((first + d - 1) % 7 === 0 ? ' sun' : '') + '" data-day="' + ds + '">' + d + (has ? '<i></i>' : '') + '</button>';
+    }
+    h += '</div>';
+    var dd = PH.day, sp = dSpecial(dd), list = evs.filter(function (e) { return e.date === dd; });
+    h += '<div class="ph-evs"><div class="ph-evh">' + (+dd.slice(5, 7)) + '월 ' + (+dd.slice(8)) + '일 ' + '일월화수목금토'[new Date(dd + 'T00:00:00Z').getUTCDay()] + '요일 <em>' + esc(phDday(dd)) + '</em></div>' +
+      sp.map(function (x) { return '<div class="ph-ev sp"><i></i><span>🎉 ' + esc(x) + '</span></div>'; }).join('') +
+      list.map(function (e) { return '<div class="ph-ev"><i></i><span>' + esc(e.title) + '</span><button data-evdel="' + esc(e.id) + '" aria-label="삭제">✕</button></div>'; }).join('') +
+      (sp.length || list.length ? '' : '<p class="ph-none">일정 없음</p>') + '<button class="ph-addev" data-addev="1">＋ 이 날 일정 추가</button>' +
+      '<p class="ph-hint" style="margin-top:14px">📅 여기 적은 일정은 ' + esc(aiName()) + iga(aiName()) + ' 알아요. 2주 안의 일정은 톡에서 챙겨 줄 거예요.</p></div>';
+    body.innerHTML = h;
+  }
+  async function phAddEvent(day) {
+    var t = await ask({ title: (+day.slice(5, 7)) + '월 ' + (+day.slice(8)) + '일 일정', text: aiName() + '도 이 일정을 알게 돼요.', input: '', ok: '추가' });
+    t = String(t || '').trim(); if (!t) return;
+    try { await saveChat(function (d) { d.calendar = (d.calendar || []).concat([{ id: uid('e'), date: day, title: t.slice(0, 60), at: stamp() }]); }, '캘린더 일정'); phPaint(); toast('일정을 넣었어요 📅'); }
+    catch (e) { handleErr(e); }
+  }
+  async function phClick(e) {
+    var b;
+    if ((b = e.target.closest('[data-memo]'))) { PH.memo = b.dataset.memo; return phPaint(); }
+    if (e.target.closest('[data-memodel]')) {
+      var id = PH.memo; if (!(await ask({ title: '메모 삭제', text: '이 메모를 지울까요?', ok: '삭제' }))) return;
+      PH.memo = null; phPaint();
+      try { await saveChat(function (d) { d.memos = (d.memos || []).filter(function (x) { return x.id !== id; }); }, '메모 삭제'); phPaint(); } catch (er) { handleErr(er); }
+      return;
+    }
+    if ((b = e.target.closest('[data-pic2]'))) return showPhoto(b.dataset.pic2);
+    if ((b = e.target.closest('[data-mon]'))) {
+      var y = +PH.month.slice(0, 4), m = +PH.month.slice(5, 7) + (+b.dataset.mon); if (m < 1) { m = 12; y--; } if (m > 12) { m = 1; y++; }
+      PH.month = y + '-' + ('0' + m).slice(-2); PH.day = PH.month === today().slice(0, 7) ? today() : PH.month + '-01'; return phPaint();
+    }
+    if ((b = e.target.closest('[data-day]'))) { PH.day = b.dataset.day; return phPaint(); }
+    if (e.target.closest('[data-addev]')) return phAddEvent(PH.day);
+    if ((b = e.target.closest('[data-evdel]'))) {
+      var eid = b.dataset.evdel;
+      try { await saveChat(function (d) { d.calendar = (d.calendar || []).filter(function (x) { return x.id !== eid; }); }, '캘린더 일정 삭제'); phPaint(); } catch (er) { handleErr(er); }
+    }
+  }
+  async function setPhWall(file) {
+    try {
+      var path = '';
+      if (file) { toast('사진 올리는 중…', 8000); path = (await Core.uploadImage(file, 'wall')).path; }
+      await track(Core.modifyJSON(CONFIG, {}, function (d) { d.ph_wall = path; }, '폰 배경화면'));
+      cfg.ph_wall = path; toast(file ? '배경화면을 바꿨어요' : '기본 배경으로 돌렸어요'); phWall(); if ($('#snsSet')) paintSnsSet();
+    } catch (e) { handleErr(e); }
+  }
+
   // SNS 앱을 열었을 때, 세가가 5시간 넘게 글을 안 썼으면 폰(앱 키)으로 혼자 글 하나 (GitHub 예약 대신)
   var snsAutoAt = 0;
   function snsAutoPost() {
@@ -2459,6 +2646,8 @@
         var b = e.target.closest('[data-avpic]');
         if (b) { var fi = document.createElement('input'); fi.type = 'file'; fi.accept = 'image/*'; var who = b.dataset.avpic; fi.onchange = function () { if (fi.files[0]) setTlAvatar(who, fi.files[0]); }; fi.click(); return; }
         b = e.target.closest('[data-avdel]'); if (b) return setTlAvatar(b.dataset.avdel, null);
+        if (e.target.closest('[data-wallpic]')) { var wf = document.createElement('input'); wf.type = 'file'; wf.accept = 'image/*'; wf.onchange = function () { if (wf.files[0]) setPhWall(wf.files[0]); }; wf.click(); return; }
+        if (e.target.closest('[data-walldel]')) return setPhWall(null);
         if (e.target.closest('[data-nmsave]')) return saveTlNames();
       });
       document.body.appendChild(el);
@@ -2471,6 +2660,7 @@
     var lab = { official: '🌐 공계', secret: '🔒 비계', mine: '💗 내 계정' };
     el.innerHTML = '<div class="sns-card"><div class="sns-hd"><b>설정</b><button class="ico" data-close="1" aria-label="닫기">✕</button></div>' +
       '<div class="sns-sec"><div class="sns-lab">알림</div><button class="sns-row" data-bell="1"><span>🔔 타임라인 알림</span><em>' + (st === 'on' ? '켜짐 · 누르면 끄기' : '꺼짐 · 누르면 켜기') + '</em></button></div>' +
+      '<div class="sns-sec"><div class="sns-lab">폰 배경화면</div><div class="sns-av"><div class="sns-nm"><b>🖼️ 배경화면</b><span>' + (cfg.ph_wall ? '내 사진' : '기본') + '</span></div><button class="tl-pbtn" data-wallpic="1">📷 바꾸기</button>' + (cfg.ph_wall ? '<button class="tl-pbtn" data-walldel="1">기본</button>' : '') + '</div></div>' +
       '<div class="sns-sec"><div class="sns-lab">프로필 사진</div>' + ['official', 'secret', 'mine'].map(function (k) {
         return '<div class="sns-av">' + tlAv(k) + '<div class="sns-nm"><b>' + lab[k] + '</b><span>' + esc(acc(k).handle || '') + '</span></div>' +
           '<button class="tl-pbtn" data-avpic="' + k + '">📷 바꾸기</button>' + (cfg['tl_av_' + k] ? '<button class="tl-pbtn" data-avdel="' + k + '">기본</button>' : '') + '</div>';
@@ -2604,6 +2794,7 @@
     renderChat(false);
   }
   autosize();
+  if (SNS) phInit();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
   boot();
 })();

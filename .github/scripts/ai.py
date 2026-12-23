@@ -139,7 +139,21 @@ def today_note(cfg, day):
         for x in special_days(cfg, past):
             if x not in sp:
                 bits.append(f"{x} → {int(past[5:7])}월 {int(past[8:])}일, {k}일 전에 이미 지났어. 오늘은 그날이 아니야")
+    bits += cal_bits(cfg, day)
     return (' (' + ' · '.join(bits) + ')') if bits else ''
+
+
+def cal_bits(cfg, day):
+    """하트 폰 캘린더에 적힌 일정 (어제 ~ 2주 뒤) → 세가도 앎"""
+    d0 = datetime.strptime(day, '%Y-%m-%d')
+    lo, hi = (d0 - timedelta(days=1)).strftime('%Y-%m-%d'), (d0 + timedelta(days=14)).strftime('%Y-%m-%d')
+    evs = sorted([e for e in (STORE_REF.get('s') or {}).get('calendar') or [] if lo <= e.get('date', '') <= hi], key=lambda e: e['date'])[:6]
+    out = []
+    for e in evs:
+        k = (datetime.strptime(e['date'], '%Y-%m-%d') - d0).days
+        when = '오늘' if k == 0 else '내일' if k == 1 else '어제' if k == -1 else f'{k}일 뒤'
+        out.append(f"{C(cfg, 'user_name')} 캘린더 일정: {int(e['date'][5:7])}월 {int(e['date'][8:])}일({when}) {clip(e.get('title') or '', 40)}")
+    return out
 
 
 def date_label(day):
