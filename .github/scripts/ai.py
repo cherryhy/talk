@@ -143,6 +143,24 @@ def today_note(cfg, day):
     return (' (' + ' · '.join(bits) + ')') if bits else ''
 
 
+def phone_digest(store, cfg):
+    """네 폰 기록 (쇼핑·위치·검색·영상) — {u}도 '세가 폰'에서 볼 수 있음. 대화에 가끔 자연스럽게"""
+    ph, u, out = store.get('phone') or {}, C(cfg, 'user_name'), []
+    loc = ph.get('loc') or {}
+    if loc.get('place'):
+        out.append(f"- 위치 공유: 지금 {loc['place']} ({loc.get('area', '')}, {'이동 중' if loc.get('status') == 'moving' else '머무는 중'})")
+    for o in (ph.get('shop') or [])[-3:]:
+        out.append(f"- 주문: {o.get('item')} ({o.get('status')})" + (f" — {clip(o['note'], 40)}" if o.get('note') else ''))
+    w = [x.get('q') for x in (ph.get('web') or [])[-4:] if x.get('q')]
+    if w:
+        out.append('- 최근 검색: ' + ' / '.join(w))
+    for v in (ph.get('vid') or [])[-3:]:
+        out.append(f"- 같이 쓰는 영상 계정: {u if v.get('who') == 'me' else '네'}가 본 '{clip(v.get('title') or '', 40)}'")
+    if not out:
+        return ''
+    return fix_josa(f"# 네 폰 기록 ({u}도 네 폰을 들여다볼 수 있어. 물어보면 아는 척하고, 가끔 먼저 얘기해도 돼)\n" + '\n'.join(out) + '\n\n')
+
+
 def cal_bits(cfg, day):
     """하트 폰 캘린더에 적힌 일정 (어제 ~ 2주 뒤) → 세가도 앎"""
     d0 = datetime.strptime(day, '%Y-%m-%d')
@@ -691,6 +709,7 @@ def make_chat(store, cfg):
     prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}{today_note(cfg, day)}. {u}이(가) 메시지를 보냈어. 이어서 답장해.\n\n") +
               f"# 기억 (지금까지 알게 된 것)\n{memory(store)}\n\n"
               f"# 최근 편지\n{clip((store['letters'].get(max(store['letters'] or [''])) or {}).get('body'), 400) or '(없음)'}\n\n"
+              f"{phone_digest(store, cfg)}"
               f"# 대화 (마지막이 방금 온 메시지)\n{history(store, cfg)}\n\n"
               f"# 쓰는 법\n{names(cfg, P(cfg, 'chat', '짧은 말풍선 1~3개. 메신저처럼 자연스럽게.'))}\n"
               f"- 말풍선마다 줄을 바꿔. 메시지 본문만, 최대 {C(cfg, 'max_bubbles')}줄.\n"

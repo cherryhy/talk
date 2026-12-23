@@ -1452,7 +1452,7 @@
     var letters = store.letters || {}, lk = Object.keys(letters).sort().pop();
     var p = dJosa('지금은 ' + dDateLabel(day) + ' ' + hm2 + dTodayNote(day) + '. ' + u + '이(가) 메시지를 보냈어. 이어서 답장해.\n\n') +
       '# 기억 (지금까지 알게 된 것)\n' + (((store.memory || {}).summary) || '(아직 없음)') + '\n\n' +
-      '# 최근 편지\n' + (lk && letters[lk].body ? String(letters[lk].body).slice(0, 400) : '(없음)') + '\n\n' +
+      '# 최근 편지\n' + (lk && letters[lk].body ? String(letters[lk].body).slice(0, 400) : '(없음)') + '\n\n' + dPhoneDigest() +
       '# 대화 (마지막이 방금 온 메시지)\n' + dHistory() + '\n\n' +
       '# 쓰는 법\n' + dNames(((cfg.prompt || {}).chat || '').trim() || '짧은 말풍선 1~3개. 메신저처럼 자연스럽게.') + '\n' +
       '- 말풍선마다 줄을 바꿔. 메시지 본문만, 최대 ' + dC('max_bubbles', 4) + '줄.\n' + dNames(((cfg.prompt || {}).photo || '').trim() || D_PHOTO_RULE);
@@ -1756,9 +1756,13 @@
     memo: { name: '메모', bg: 'linear-gradient(160deg,#fff 0 38%,#ffe27a 38%,#f5c518)', html: '<svg viewBox="0 0 24 24"><path d="M6 13h12M6 16.5h9" stroke="#c9a10c" stroke-width="1.6" stroke-linecap="round"/></svg>' },
     photo: { name: '사진', bg: '#fff', html: '<svg viewBox="0 0 24 24">' + ['#ff9f0a', '#ffd60a', '#30d158', '#64d2ff', '#0a84ff', '#bf5af2', '#ff375f', '#ff453a'].map(function (c, i) { return '<ellipse cx="12" cy="7.2" rx="2.6" ry="4.6" fill="' + c + '" opacity=".85" transform="rotate(' + (i * 45) + ' 12 12)"/>'; }).join('') + '</svg>' },
     cal: { name: '캘린더', bg: '#fff', html: '' },
+    shop: { name: '쇼핑', bg: 'linear-gradient(160deg,#ffb259,#ff7a1a)', html: '<svg viewBox="0 0 24 24"><path d="M6 8h12l-1 12H7z" fill="#fff"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8" fill="none" stroke="#fff" stroke-width="1.8"/></svg>' },
+    loc: { name: '위치', bg: 'linear-gradient(160deg,#ff8fb8,#ff4f8b)', html: '<svg viewBox="0 0 24 24"><path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z" fill="#fff"/><circle cx="12" cy="10" r="2.4" fill="#ff4f8b"/></svg>' },
+    web: { name: '브라우저', bg: '#fff', html: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="#0a84ff" stroke-width="1.6"/><path d="M15.5 8.5 13 13l-4.5 2.5L11 11z" fill="#ff3b30"/><path d="M8.5 15.5 11 11l2 2z" fill="#0a84ff"/></svg>' },
+    vid: { name: '유튭', bg: 'linear-gradient(160deg,#ff9ec4,#ff5c8a)', html: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5" fill="none" stroke="#fff" stroke-width="1.8"/><path d="M10.4 8.9v6.2l5.1-3.1z" fill="#fff"/></svg>' },
     set: { name: '설정', bg: 'linear-gradient(160deg,#a5adb8,#6b7480)', html: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="none" stroke="#fff" stroke-width="2"/><path d="M12 3.5v2.6M12 17.9v2.6M3.5 12h2.6M17.9 12h2.6M6 6l1.8 1.8M16.2 16.2 18 18M6 18l1.8-1.8M16.2 7.8 18 6" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>' }
   };
-  var PH_GRID = ['memo', 'photo', 'cal'], PH_DOCK = ['tl', 'set'];
+  var PH_GRID = ['memo', 'photo', 'cal', 'shop', 'loc', 'web', 'vid'], PH_DOCK = ['tl', 'set'];
   function phInit() {
     document.body.classList.add('ph-on');
     var home = document.createElement('div'); home.id = 'phHome'; home.className = 'ph-home';
@@ -1817,6 +1821,8 @@
     if (k === 'cal') { PH.month = today().slice(0, 7); PH.day = today(); }
     $('#phHome').hidden = true; $('#phApp').hidden = false;
     phPaint();
+    var stale = { shop: 12, loc: 2, web: 6, vid: 8 }[k];         // 오래됐으면 열 때 한 번 새로 (앱 키 한 번 씀)
+    if (stale && phStale(k, stale)) phGen(k);
   }
   function phBack() {
     if (PH.app === 'memo' && PH.memo) return phMemoSave(true);
@@ -1830,6 +1836,10 @@
     if (PH.app === 'memo') phMemo(body, act);
     if (PH.app === 'photo') phPhoto(body);
     if (PH.app === 'cal') phCal(body, act);
+    if (PH.app === 'shop') phShop(body, act);
+    if (PH.app === 'loc') phLoc(body, act);
+    if (PH.app === 'web') phWeb(body, act);
+    if (PH.app === 'vid') phVid(body, act);
   }
   // ---- 메모 (나만 봄)
   function phMemo(body, act) {
@@ -1914,11 +1924,156 @@
     }
     if ((b = e.target.closest('[data-day]'))) { PH.day = b.dataset.day; return phPaint(); }
     if (e.target.closest('[data-addev]')) return phAddEvent(PH.day);
+    if ((b = e.target.closest('[data-order]'))) return phOrder(b.dataset.order);
+    if (e.target.closest('[data-mine]')) {
+      var mp = await ask({ title: '내 위치', text: aiName() + '와(과)의 거리를 정할 때 써요. 동네나 장소 이름으로 적어 주세요.', input: (((store.phone || {}).loc) || {}).mine || '집', ok: '저장' });
+      mp = String(mp || '').trim(); if (!mp) return;
+      try { await saveChat(function (d) { d.phone = d.phone || {}; d.phone.loc = Object.assign({}, d.phone.loc || {}, { mine: mp.slice(0, 30) }); }, '내 위치'); phPaint(); } catch (er) { handleErr(er); }
+      return;
+    }
+    if (e.target.closest('[data-myvid]')) {
+      var vt = await ask({ title: '내가 본 영상', text: '제목을 적으면 같이 쓰는 계정 시청 기록에 남고, ' + aiName() + '도 알아요.', input: '', ok: '남기기' });
+      vt = String(vt || '').trim(); if (!vt) return;
+      try { await saveChat(function (d) { d.phone = d.phone || {}; d.phone.vid = (d.phone.vid || []).concat([{ id: uid('v'), who: 'me', title: vt.slice(0, 90), channel: '', dur: '', progress: 100, emoji: '💗', col: VCOL[2], at: stamp() }]).slice(-100); }, '내가 본 영상'); phPaint(); } catch (er) { handleErr(er); }
+      return;
+    }
     if ((b = e.target.closest('[data-evdel]'))) {
       var eid = b.dataset.evdel;
       try { await saveChat(function (d) { d.calendar = (d.calendar || []).filter(function (x) { return x.id !== eid; }); }, '캘린더 일정 삭제'); phPaint(); } catch (er) { handleErr(er); }
     }
   }
+
+  // ---- 2단계: 쇼핑 · 위치 · 브라우저 · 유튭 (세가 폰 기록, 앱 키로 만듦. 카톡 세가도 앎)
+  function dPhoneDigest() {     // ai.py phone_digest 와 같음
+    var ph = store.phone || {}, u = userName(), out = [], loc = ph.loc || {};
+    if (loc.place) out.push('- 위치 공유: 지금 ' + loc.place + ' (' + (loc.area || '') + ', ' + (loc.status === 'moving' ? '이동 중' : '머무는 중') + ')');
+    (ph.shop || []).slice(-3).forEach(function (o) { out.push('- 주문: ' + o.item + ' (' + o.status + ')' + (o.note ? ' — ' + String(o.note).slice(0, 40) : '')); });
+    var w = (ph.web || []).slice(-4).map(function (x) { return x.q; }).filter(Boolean); if (w.length) out.push('- 최근 검색: ' + w.join(' / '));
+    (ph.vid || []).slice(-3).forEach(function (v) { out.push("- 같이 쓰는 영상 계정: " + (v.who === 'me' ? u : '네') + "가 본 '" + String(v.title || '').slice(0, 40) + "'"); });
+    return out.length ? dJosa('# 네 폰 기록 (' + u + '도 네 폰을 들여다볼 수 있어. 물어보면 아는 척하고, 가끔 먼저 얘기해도 돼)\n' + out.join('\n') + '\n\n') : '';
+  }
+  var PH_BUSY = {}, SHOP_STEPS = ['결제완료', '상품준비', '배송중', '배송완료'];
+  var VCOL = ['#ff9a9e,#fecfef', '#a1c4fd,#c2e9fb', '#fbc2eb,#a6c1ee', '#fddb92,#d1fdff', '#84fab0,#8fd3f4', '#cfd9df,#e2ebf0', '#f6d365,#fda085', '#2b3440,#596577'];
+  function phAgo(at) { return tlAgo(at); }
+  async function phGen(kind) {
+    if (PH_BUSY[kind]) return;
+    if (!directKeys().length) return toast('⚡ 설정에 앱 키를 넣어야 쓸 수 있어요', 3500);
+    PH_BUSY[kind] = true; phPaint();
+    try {
+      var u = userName(), ph = store.phone || {}, day = today(), hm2 = stamp().slice(11, 16);
+      var head = dJosa('지금은 ' + dDateLabel(day) + ' ' + hm2 + dTodayNote(day) + '.\n\n') + '# 기억\n' + (((store.memory || {}).summary) || '(아직 없음)') + '\n\n# 최근 대화\n' + dHistory() + '\n\n# 할 일\n';
+      var task = '', p;
+      if (kind === 'shop') task = '지금 네 온라인 쇼핑 주문 내역에 새로 생긴 주문 1~3개를 정해 줘. 네 성격·일·취미·요즘 일상·네 세계관에 맞는, 진짜 살 법한 물건으로.\n' +
+        '- 이미 있는 주문: ' + ((ph.shop || []).slice(-12).map(function (o) { return o.item; }).join(', ') || '(없음)') + ' — 겹치지 않게.\n' +
+        '- 세 번에 한 번쯤은 ' + u + '에게 줄 선물로 보이는 것도 (티 나지 않게, note 에 살짝 힌트).\n' +
+        '- price 는 원화 정수, emoji 는 물건 이모지 1개, status 는 결제완료/상품준비/배송중/배송완료 중 하나, note 는 네가 주문할 때 든 생각 한 줄(혼잣말).\n' +
+        '- JSON 으로만: {"orders":[{"item":"...","option":"...","price":0,"emoji":"📦","status":"결제완료","note":"..."}]}';
+      if (kind === 'loc') task = u + '와(과) 쓰는 커플 위치 공유 앱에 지금 네 위치가 어떻게 보일지 정해 줘. 지금 시각, 네 일과 생활 패턴, 최근 대화에서 말한 일정과 어긋나지 않게.\n' +
+        '- 직전 위치: ' + (ph.loc && ph.loc.place ? ph.loc.place + ' (' + (ph.loc.area || '') + ')' : '(없음)') + ', ' + u + '의 위치: ' + ((ph.loc || {}).mine || '집') + '\n' +
+        '- place 는 구체적인 장소 이름, area 는 동네, status 는 stay 또는 moving, battery 1~100, km 은 ' + u + '와(과)의 거리, history 는 오늘 들른 곳 2~4개(time 은 HH:MM, 시간순, 지금 장소 포함), memo 는 지금 네 한마디(상태 메시지처럼 짧게).\n' +
+        '- JSON 으로만: {"place":"...","area":"...","status":"stay","battery":80,"km":3.2,"memo":"...","history":[{"time":"09:10","place":"..."}]}';
+      if (kind === 'web') task = '네 계정이 로그인된 브라우저 검색 기록에 최근 몇 시간 사이 새로 생긴 것을 4~6개 만들어 줘. 네 일·취미·고민·최근 대화·일정에 맞게, 진짜 사람 검색어처럼 짧고 날것으로(띄어쓰기 생략, 오타 가끔).\n' +
+        '- 이전 검색어: ' + ((ph.web || []).slice(-15).map(function (w) { return w.q; }).join(' / ') || '(없음)') + ' — 겹치지 않게.\n' +
+        '- ' + u + ' 관련 검색(선물, 데이트, ' + u + '이(가) 말한 것)도 한두 개. 남이 보면 살짝 민망한 것도 가끔.\n' +
+        '- type 이 visit 이면 그 검색 후 들어간 페이지 title 과 site(도메인).\n' +
+        '- JSON 으로만: {"items":[{"type":"search","query":"...","title":"","site":""}]}';
+      if (kind === 'vid') task = u + '와(과) 같이 쓰는 동영상 앱 계정에 네가 최근 본 영상 2~4개를 만들어 줘. 네 취미·일·기분·최근 대화에 어울리게, 있을 법한 제목과 채널 이름으로.\n' +
+        '- 최근 시청 기록: ' + ((ph.vid || []).slice(-10).map(function (v) { return (v.who === 'me' ? u : '너') + ': ' + v.title; }).join(' / ') || '(없음)') + '\n' +
+        '- ' + u + '이(가) 본 걸 따라 본 것, ' + u + '이(가) 좋아할 것 같아서 본 것도 가끔.\n' +
+        '- duration 은 "12:34" 형식, progress 는 본 비율(0~100), emoji 는 썸네일 이모지 1개.\n' +
+        '- JSON 으로만: {"videos":[{"title":"...","channel":"...","duration":"10:00","progress":80,"emoji":"🎬"}]}';
+      p = head + dJosa(task);
+      var res = await geminiDirect(dSystem(), p, { max: 2048, timeout: 45000, hedge: 10000, json: true }), j = dJSON(res.text), now = Date.now();
+      var mut = null;
+      if (kind === 'shop') {
+        var os = (j.orders || []).filter(function (o) { return o && o.item; }).slice(0, 3).map(function (o, i) {
+          return { id: uid('o'), item: String(o.item).slice(0, 60), option: String(o.option || '').slice(0, 40), price: Math.max(0, o.price | 0), emoji: String(o.emoji || '📦').slice(0, 4),
+            status: SHOP_STEPS.indexOf(o.status) >= 0 ? o.status : '결제완료', note: String(o.note || '').slice(0, 80), at: stamp(new Date(now - i * 36e5 * (1 + Math.random() * 10))) };
+        });
+        if (!os.length) throw new Error('주문이 안 왔어요');
+        mut = function (ph2) { ph2.shop = (ph2.shop || []).map(function (o) { var k = SHOP_STEPS.indexOf(o.status); if (k < 3 && now - Date.parse(o.at) > 6 * 36e5) o.status = SHOP_STEPS[k + 1]; return o; }).concat(os.reverse()).slice(-60); };
+      }
+      if (kind === 'loc') {
+        if (!j.place) throw new Error('위치가 안 왔어요');
+        var lc = { place: String(j.place).slice(0, 40), area: String(j.area || '').slice(0, 30), status: j.status === 'moving' ? 'moving' : 'stay', battery: Math.min(100, Math.max(1, j.battery | 0 || 60)),
+          km: Math.max(0, +j.km || 0), memo: String(j.memo || '').slice(0, 40), at: stamp(), history: (j.history || []).slice(0, 5).map(function (x) { return { time: String(x.time || '').slice(0, 5), place: String(x.place || '').slice(0, 40) }; }) };
+        mut = function (ph2) { lc.mine = (ph2.loc || {}).mine || ''; ph2.loc = lc; };
+      }
+      if (kind === 'web') {
+        var it = (j.items || []).filter(function (x) { return x && x.query; }).slice(0, 6), n = it.length;
+        if (!n) throw new Error('검색 기록이 안 왔어요');
+        var ws = it.map(function (x, i) { return { id: uid('w'), kind: x.type === 'visit' ? 'visit' : 'search', q: String(x.query).slice(0, 80), title: String(x.title || '').slice(0, 80), site: String(x.site || '').slice(0, 40), at: stamp(new Date(now - (n - 1 - i) * (8 + Math.random() * 30) * 6e4)) }; });
+        mut = function (ph2) { ph2.web = (ph2.web || []).concat(ws).slice(-80); };
+      }
+      if (kind === 'vid') {
+        var vs = (j.videos || []).filter(function (v) { return v && v.title; }).slice(0, 4), m = vs.length;
+        if (!m) throw new Error('영상이 안 왔어요');
+        vs = vs.map(function (v, i) { return { id: uid('v'), who: 'ai', title: String(v.title).slice(0, 90), channel: String(v.channel || '').slice(0, 40), dur: /^\d{1,2}:\d{2}(:\d{2})?$/.test(v.duration || '') ? v.duration : (3 + Math.floor(Math.random() * 20)) + ':' + ('0' + Math.floor(Math.random() * 60)).slice(-2),
+          progress: Math.min(100, Math.max(3, v.progress | 0 || 60)), emoji: String(v.emoji || '🎬').slice(0, 4), col: VCOL[Math.floor(Math.random() * VCOL.length)], at: stamp(new Date(now - (m - 1 - i) * (20 + Math.random() * 60) * 6e4)) }; });
+        mut = function (ph2) { ph2.vid = (ph2.vid || []).concat(vs).slice(-100); };
+      }
+      await saveChat(function (d) { d.phone = d.phone || {}; mut(d.phone); d.phone[kind + '_at'] = stamp(); }, '세가 폰 · ' + kind);
+    } catch (e) { toast('⚡ ' + snsFailText(e), 4000); }
+    finally { PH_BUSY[kind] = false; phPaint(); }
+  }
+  function phStale(kind, hours) { var at = (store.phone || {})[kind + '_at']; return !at || Date.now() - Date.parse(at) > hours * 36e5; }
+  function phRefreshBtn(act, kind) {
+    act.hidden = false; act.innerHTML = PH_BUSY[kind] ? '<span class="ph-spin"></span>' : '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    act.onclick = function () { phGen(kind); };
+  }
+  function phBusyLine(kind, txt) { return PH_BUSY[kind] ? '<p class="ph-busy">' + esc(aiName()) + iga(aiName()) + ' ' + txt + '…</p>' : ''; }
+  function won(n) { return '₩' + Number(n || 0).toLocaleString('ko-KR'); }
+  function phShop(body, act) {
+    phRefreshBtn(act, 'shop');
+    var os = ((store.phone || {}).shop || []).slice().reverse();
+    body.innerHTML = phBusyLine('shop', '쇼핑하는 중') + '<div class="ph-hint">🛍️ ' + esc(aiName()) + '의 주문 내역</div>' + (os.length ? '<div class="ph-list">' + os.map(function (o) {
+      var k = SHOP_STEPS.indexOf(o.status);
+      return '<button class="ph-row ph-order" data-order="' + esc(o.id) + '"><span class="ph-oem">' + esc(o.emoji) + '</span><div><b>' + esc(o.item) + '</b><span>' + esc((o.option ? o.option + ' · ' : '') + won(o.price)) + '</span>' +
+        '<div class="ph-steps">' + SHOP_STEPS.map(function (x, i) { return '<i class="' + (i <= k ? 'on' : '') + '"></i>'; }).join('') + '<em>' + esc(o.status) + '</em></div></div></button>';
+    }).join('') + '</div>' : (PH_BUSY.shop ? '' : '<p class="empty" style="margin-top:30%">주문 내역이 없어요<br>오른쪽 위 ↻ 를 눌러 보세요</p>'));
+  }
+  function phOrder(id) {
+    var o = (((store.phone || {}).shop) || []).filter(function (x) { return x.id === id; })[0]; if (!o) return;
+    fxOpen('<div class="ph-od"><div class="ph-oem big">' + esc(o.emoji) + '</div><b>' + esc(o.item) + '</b><span>' + esc(o.option || '') + '</span><p class="ph-price">' + won(o.price) + '</p>' +
+      '<div class="ph-steps wide">' + SHOP_STEPS.map(function (x, i) { return '<i class="' + (i <= SHOP_STEPS.indexOf(o.status) ? 'on' : '') + '"></i>'; }).join('') + '</div><p class="ph-st">' + esc(o.status) + ' · ' + esc(shortDay(o.at)) + ' 주문</p>' +
+      (o.note ? '<p class="ph-onote">🗒️ ' + esc(o.note) + '</p>' : '') + '</div><button class="btn" id="pdOk">닫기</button>');
+    $('#pdOk').onclick = fxClose; $('#modal').onclick = function (e) { if (e.target === $('#modal')) fxClose(); };
+  }
+  function phLoc(body, act) {
+    phRefreshBtn(act, 'loc');
+    var l = (store.phone || {}).loc || {}, R = seeded(l.place || 'x');
+    var sx = 25 + Math.floor(R() * 50), sy = 25 + Math.floor(R() * 40), mx = 20 + Math.floor(R() * 60), my = 30 + Math.floor(R() * 45);
+    body.innerHTML = phBusyLine('loc', '위치 확인하는 중') + '<div class="ph-map"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M0 30h100M0 62h100M28 0v100M71 0v100M0 88 100 12" stroke="#fff" stroke-width="2.4"/><path d="M0 46h100M48 0v100" stroke="#fff" stroke-width="1.2" opacity=".7"/></svg>' +
+      (l.place ? '<div class="ph-pin ai" style="left:' + sx + '%;top:' + sy + '%"><i class="av" data-ai="1"></i></div>' : '') + '<div class="ph-pin me" style="left:' + mx + '%;top:' + my + '%"><i>' + esc(userName().slice(0, 1)) + '</i></div></div>' +
+      (l.place ? '<div class="ph-locc"><div class="ph-loch"><b>' + esc(aiName()) + '</b><span class="' + l.status + '">' + (l.status === 'moving' ? '이동 중' : '머무는 중') + '</span><em>🔋 ' + l.battery + '%</em></div>' +
+        '<p class="ph-place">📍 ' + esc(l.place) + '</p><p class="ph-area">' + esc(l.area || '') + ' · 나와 ' + (Math.round(l.km * 10) / 10) + 'km · ' + esc(phAgo(l.at)) + ' 업데이트</p>' + (l.memo ? '<p class="ph-lmemo">"' + esc(l.memo) + '"</p>' : '') +
+        (l.history && l.history.length ? '<div class="ph-hist"><b>오늘 다녀간 곳</b>' + l.history.map(function (x) { return '<div><em>' + esc(x.time) + '</em><span>' + esc(x.place) + '</span></div>'; }).join('') + '</div>' : '') + '</div>'
+        : (PH_BUSY.loc ? '' : '<p class="empty" style="margin-top:8%">아직 위치가 없어요<br>오른쪽 위 ↻ 를 눌러 보세요</p>')) +
+      '<button class="ph-addev" data-mine="1">📍 내 위치: ' + esc(l.mine || '집') + ' (바꾸기)</button>';
+    $$('#phBody [data-ai]').forEach(paintAvatar);
+  }
+  function phWeb(body, act) {
+    phRefreshBtn(act, 'web');
+    var ws = ((store.phone || {}).web || []).slice().reverse(), last = '';
+    var h = phBusyLine('web', '검색하는 중') + '<div class="ph-urlbar">🔒 ' + esc(aiName()) + '의 방문 기록</div>';
+    if (!ws.length && !PH_BUSY.web) h += '<p class="empty" style="margin-top:30%">기록이 없어요<br>오른쪽 위 ↻ 를 눌러 보세요</p>';
+    ws.forEach(function (w) {
+      var d = shortDay(w.at); if (d !== last) { h += '<div class="ph-wday">' + (w.at.slice(0, 10) === today() ? '오늘' : esc(d)) + '</div>'; last = d; }
+      h += w.kind === 'visit' ? '<div class="ph-w2"><i>🌐</i><div><b>' + esc(w.title || w.q) + '</b><span>' + esc(w.site) + '</span></div><em>' + esc(hm(w.at)) + '</em></div>'
+        : '<div class="ph-w2"><i>🔍</i><div><b>' + esc(w.q) + '</b><span>검색</span></div><em>' + esc(hm(w.at)) + '</em></div>';
+    });
+    body.innerHTML = h;
+  }
+  function phVid(body, act) {
+    phRefreshBtn(act, 'vid');
+    var vs = ((store.phone || {}).vid || []).slice().reverse();
+    body.innerHTML = phBusyLine('vid', '영상 보는 중') + '<div class="ph-hint">▶️ ' + esc(dJosa(aiName() + '와(과) 같이 쓰는 계정 · 시청 기록')) + '</div>' +
+      '<button class="ph-addev" data-myvid="1">＋ 내가 본 영상 남기기</button>' + (vs.length ? vs.map(function (v) {
+        return '<div class="ph-v"><div class="ph-th" style="background:linear-gradient(135deg,' + v.col + ')"><span>' + esc(v.emoji) + '</span><em>' + esc(v.dur) + '</em><i style="width:' + v.progress + '%"></i></div>' +
+          '<div class="ph-vi"><b>' + esc(v.title) + '</b><span>' + esc(v.channel) + ' · ' + esc(phAgo(v.at)) + '</span><small class="' + (v.who === 'me' ? 'me' : '') + '">' + (v.who === 'me' ? '💗 내가 봄' : esc(aiName()) + iga(aiName()) + ' 봄') + '</small></div></div>';
+      }).join('') : (PH_BUSY.vid ? '' : '<p class="empty" style="margin-top:20%">시청 기록이 없어요<br>오른쪽 위 ↻ 를 눌러 보세요</p>'));
+  }
+
   async function setPhWall(file) {
     try {
       var path = '';
