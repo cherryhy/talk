@@ -1785,6 +1785,10 @@
     set: { name: '설정', bg: 'linear-gradient(160deg,#a5adb8,#6b7480)', html: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="none" stroke="#fff" stroke-width="2"/><path d="M12 3.5v2.6M12 17.9v2.6M3.5 12h2.6M17.9 12h2.6M6 6l1.8 1.8M16.2 16.2 18 18M6 18l1.8-1.8M16.2 7.8 18 6" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>' }
   };
   var PH_GRID = ['memo', 'photo', 'cal', 'pet', 'shop', 'loc', 'web', 'vid', 'gos'], PH_DOCK = ['tl', 'set'];
+  function phDock() {          // 아래 독에 둘 앱 (최대 4개, 설정에서 고름). 설정은 독이나 화면 어딘가에 꼭 있음
+    var d = ((store.phone || {}).dock || ['tl', 'gos', 'pet', 'set']).filter(function (k) { return PH_ICON[k]; }).slice(0, 4);
+    return d.length ? d : ['tl', 'set'];
+  }
   function phInit() {
     document.body.classList.add('ph-on');
     var home = document.createElement('div'); home.id = 'phHome'; home.className = 'ph-home';
@@ -1827,8 +1831,9 @@
     $('#phWg').innerHTML = '<div class="ph-w"><i class="av ph-wav" data-ai="1"></i><div><b>' + esc(aiName()) + '</b><span>' + esc(st || (md.t ? (md.e || '') + ' ' + md.t : '…')) + '</span></div></div>' +
       (nx ? '<button class="ph-w ev" data-phev="1"><div><b>' + esc(phDday(nx[0])) + '</b><span>' + esc(nx[1]) + '</span></div></button>' : '');
     $$('#phWg [data-ai]').forEach(paintAvatar);
-    $('#phGrid').innerHTML = PH_GRID.map(phIcon).join('');
-    $('#phDock').innerHTML = PH_DOCK.map(phIcon).join('');
+    var dock = phDock();
+    $('#phGrid').innerHTML = PH_GRID.concat(PH_DOCK).filter(function (k) { return dock.indexOf(k) < 0; }).map(phIcon).join('');
+    $('#phDock').innerHTML = dock.map(phIcon).join('');
     phBadge();
   }
   function phWall() {
@@ -3247,6 +3252,15 @@
         b = e.target.closest('[data-avdel]'); if (b) return setTlAvatar(b.dataset.avdel, null);
         if (e.target.closest('[data-wallpic]')) { var wf = document.createElement('input'); wf.type = 'file'; wf.accept = 'image/*'; wf.onchange = function () { if (wf.files[0]) setPhWall(wf.files[0]); }; wf.click(); return; }
         if (e.target.closest('[data-walldel]')) return setPhWall(null);
+        var dp = e.target.closest('[data-dockpick]');
+        if (dp) {
+          var k = dp.dataset.dockpick, cur = phDock().slice(), i = cur.indexOf(k);
+          if (i >= 0) cur.splice(i, 1); else { if (cur.length >= 4) return toast('독에는 4개까지예요. 하나 빼고 넣어 주세요', 2500); cur.push(k); }
+          if (!cur.length) return toast('하나는 남겨 주세요');
+          store.phone = store.phone || {}; store.phone.dock = cur; paintSnsSet(); if ($('#phHome') && !$('#phHome').hidden) phHome();
+          saveChat(function (d) { d.phone = d.phone || {}; d.phone.dock = cur; }, '독 바꾸기').catch(handleErr);
+          return;
+        }
         if (e.target.closest('[data-nmsave]')) return saveTlNames();
       });
       document.body.appendChild(el);
@@ -3259,6 +3273,8 @@
     var lab = { official: '🌐 공계', secret: '🔒 비계', mine: '💗 내 계정' };
     el.innerHTML = '<div class="sns-card"><div class="sns-hd"><b>설정</b><button class="ico" data-close="1" aria-label="닫기">✕</button></div>' +
       '<div class="sns-sec"><div class="sns-lab">알림</div><button class="sns-row" data-bell="1"><span>🔔 타임라인 알림</span><em>' + (st === 'on' ? '켜짐 · 누르면 끄기' : '꺼짐 · 누르면 켜기') + '</em></button></div>' +
+      (SNS && PH_ICON ? '<div class="sns-sec"><div class="sns-lab">아래 독 (최대 4개, 누른 순서대로)</div><div class="ph-dockpick">' + PH_GRID.concat(PH_DOCK).map(function (k) {
+        var i = phDock().indexOf(k); return '<button data-dockpick="' + k + '" class="' + (i >= 0 ? 'on' : '') + '">' + (i >= 0 ? '<em>' + (i + 1) + '</em>' : '') + PH_ICON[k].name + '</button>'; }).join('') + '</div></div>' : '') +
       '<div class="sns-sec"><div class="sns-lab">폰 배경화면</div><div class="sns-av"><div class="sns-nm"><b>🖼️ 배경화면</b><span>' + (cfg.ph_wall ? '내 사진' : '기본') + '</span></div><button class="tl-pbtn" data-wallpic="1">📷 바꾸기</button>' + (cfg.ph_wall ? '<button class="tl-pbtn" data-walldel="1">기본</button>' : '') + '</div></div>' +
       '<div class="sns-sec"><div class="sns-lab">프로필 사진</div>' + ['official', 'secret', 'mine'].map(function (k) {
         return '<div class="sns-av">' + tlAv(k) + '<div class="sns-nm"><b>' + lab[k] + '</b><span>' + esc(acc(k).handle || '') + '</span></div>' +
