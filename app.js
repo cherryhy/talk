@@ -1416,10 +1416,17 @@
   }
   // 대화 기록 속 설명 줄 '(가챠를 뽑았는데 …)' 같은 걸 모델이 따라 쓴 말풍선은 버림
   var ECHO_RE = /^\(\s*(가챠|이모티콘|전화를|음성 메시지|사진을 보냄|갖고 있던)[^()]*\)$/;
+  function dNarr(b) {          // ai.py is_narration 과 같음
+    b = String(b || '').trim();
+    if (!/(?:[었았였했겠냈졌왔갔봤섰쳤켰렸웠]다|이다|는다|한다|된다|있다|없다|같다|뿐이다|기분이다|참아냈다)[.…\s]*$/.test(b) || PHOTO_RE.test(b)) return false;
+    var esc2 = function (x) { return String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); };
+    return new RegExp(esc2(userName()) + '[가이를의는은에]|' + esc2(aiName()) + '[가이를의는은]|(?:^|\\s)(?:그는|그녀|제\\s|자신의|저도\\s모르게)').test(b) || b.length > 45;
+  }
   function dBubbles(text) {
     var limit = +dC('max_bubbles', 4), name = aiName().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     text = dClean(text).replace(D_PHOTO, function (_, d) { return '\n(사진: ' + d.trim() + ')\n'; });
     var parts = text.split(/\n+/).map(function (p) { return p.trim().replace(new RegExp('^' + name + '\\s*[:：]\\s*'), '').trim().replace(/^["“”]+|["“”]+$/g, '').trim(); }).filter(function (p) { return p && !ECHO_RE.test(p); });
+    var np = parts.filter(function (p) { return !dNarr(p); }); if (np.length) parts = np;     // 소설 지문(3인칭 서술)은 말풍선에서 뺌
     var solo = function (x) { return /^\(\s*사진\s*[:：][^()]+\)$/.test(x) || new RegExp('^' + D_STK.source + '$').test(x); };
     if (cfg.one_sentence) {
       var out = []; parts.forEach(function (p) { out = out.concat(solo(p) ? [p] : p.split(/(?<=[.!?…~])\s+(?=\S)/).map(function (x) { return x.trim(); }).filter(Boolean)); }); parts = out;
@@ -1838,6 +1845,9 @@
     $('#phHome').hidden = true; $('#phApp').hidden = false;
     phPaint();
     if (k === 'pet') { PH.petDex = false; PH.petCared = false; }
+    if (k === 'memo' && (store.memos || []).some(function (x) { return /^m/.test(x.id || ''); })) {      // 예전에 세가 비밀 메모 칸에 섞여 들어간 내 메모 옮기기
+      saveChat(function (d) { var mv = (d.memos || []).filter(function (x) { return /^m/.test(x.id || ''); }); d.memos = (d.memos || []).filter(function (x) { return !/^m/.test(x.id || ''); }); d.my_memos = (d.my_memos || []).concat(mv); }, '내 메모 옮기기').then(phPaint).catch(function () {});
+    }
     if (k === 'gos') { PH.post = null; PH.gosTab = 'all'; if (!(store.board || {}).gos_at || Date.now() - Date.parse(store.board.gos_at) > 6 * 36e5) gosGen(false); return; }
     var stale = { shop: 12, loc: 2, web: 6, vid: 8 }[k];         // 오래됐으면 열 때 한 번 새로 (앱 키 한 번 씀)
     if (stale && phStale(k, stale)) phGen(k);
@@ -1865,7 +1875,7 @@
   // ---- 메모 (나만 봄)
   function phMemo(body, act) {
     if (PH.memo) {
-      var m = PH.memo === 'new' ? { text: '' } : (store.memos || []).filter(function (x) { return x.id === PH.memo; })[0] || { text: '' };
+      var m = PH.memo === 'new' ? { text: '' } : (store.my_memos || []).filter(function (x) { return x.id === PH.memo; })[0] || { text: '' };
       $('#phBack').textContent = '‹ 메모';
       act.hidden = false; act.textContent = '완료'; act.onclick = function () { phMemoSave(false); };
       body.innerHTML = '<textarea id="phMemoIn" class="ph-memo-in" placeholder="메모">' + esc(m.text || '') + '</textarea>' +
@@ -1876,7 +1886,7 @@
     $('#phBack').textContent = '‹ 홈';
     act.hidden = false; act.innerHTML = '<svg viewBox="0 0 24 24"><path d="M14.5 4.5l5 5L9 20H4v-5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>';
     act.onclick = function () { PH.memo = 'new'; phPaint(); };
-    var ms = (store.memos || []).slice().sort(function (a, b) { return a.at < b.at ? 1 : -1; });
+    var ms = (store.my_memos || []).slice().sort(function (a, b) { return a.at < b.at ? 1 : -1; });
     body.innerHTML = '<div class="ph-hint">🔒 메모는 나만 봐요. ' + esc(aiName()) + iga(aiName()) + ' 못 봐요.</div>' + (ms.length ? '<div class="ph-list">' + ms.map(function (m) {
       var lines = String(m.text || '').split('\n'), t = lines[0] || '새로운 메모', rest = lines.slice(1).join(' ').trim();
       return '<button class="ph-row" data-memo="' + esc(m.id) + '"><b>' + esc(t.slice(0, 40)) + '</b><span>' + esc(shortDay(m.at)) + '  ' + esc(rest.slice(0, 50) || '추가 텍스트 없음') + '</span></button>';
@@ -1885,14 +1895,14 @@
   async function phMemoSave(back) {
     var t = $('#phMemoIn') ? $('#phMemoIn').value.replace(/\s+$/, '') : '', id = PH.memo;
     PH.memo = null; phPaint();
-    var old = id !== 'new' && (store.memos || []).filter(function (x) { return x.id === id; })[0];
+    var old = id !== 'new' && (store.my_memos || []).filter(function (x) { return x.id === id; })[0];
     if ((!t.trim() && id === 'new') || (old && old.text === t)) return;
     try {
       await saveChat(function (d) {
-        d.memos = d.memos || [];
-        if (id === 'new') d.memos.push({ id: uid('m'), text: t, at: stamp() });
-        else if (!t.trim()) d.memos = d.memos.filter(function (x) { return x.id !== id; });
-        else d.memos.forEach(function (x) { if (x.id === id) { x.text = t; x.at = stamp(); } });
+        d.my_memos = d.my_memos || [];
+        if (id === 'new') d.my_memos.push({ id: uid('m'), text: t, at: stamp() });
+        else if (!t.trim()) d.my_memos = d.my_memos.filter(function (x) { return x.id !== id; });
+        else d.my_memos.forEach(function (x) { if (x.id === id) { x.text = t; x.at = stamp(); } });
       }, '메모');
       phPaint();
     } catch (e) { handleErr(e); }
@@ -2046,7 +2056,7 @@
     if (e.target.closest('[data-memodel]')) {
       var id = PH.memo; if (!(await ask({ title: '메모 삭제', text: '이 메모를 지울까요?', ok: '삭제' }))) return;
       PH.memo = null; phPaint();
-      try { await saveChat(function (d) { d.memos = (d.memos || []).filter(function (x) { return x.id !== id; }); }, '메모 삭제'); phPaint(); } catch (er) { handleErr(er); }
+      try { await saveChat(function (d) { d.my_memos = (d.my_memos || []).filter(function (x) { return x.id !== id; }); }, '메모 삭제'); phPaint(); } catch (er) { handleErr(er); }
       return;
     }
     if ((b = e.target.closest('[data-pic2]'))) return showPhoto(b.dataset.pic2);

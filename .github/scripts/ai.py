@@ -779,6 +779,19 @@ def new_photos(store, pending):
     return out[-3:]
 
 
+NARR_END = re.compile(r'(?:[었았였했겠냈졌왔갔봤섰쳤켰렸웠]다|이다|는다|한다|된다|있다|없다|같다|뿐이다|기분이다|참아냈다)[.…\s]*$')
+
+
+def is_narration(b, cfg):
+    """'…했다.' 로 끝나는 3인칭 서술 (메신저 대사가 아님)"""
+    b = (b or '').strip()
+    if not NARR_END.search(b) or PHOTO.fullmatch(b):
+        return False
+    u, a = C(cfg, 'user_name'), C(cfg, 'ai_name')
+    third = re.search(rf'{re.escape(u)}[가이를의는은에]|{re.escape(a)}[가이를의는은]|(?:^|\s)(?:그는|그녀|제\s|자신의|저도\s모르게)', b)
+    return bool(third) or len(b) > 45
+
+
 def make_chat(store, cfg):
     upto = store.get('answered_upto') or ''
     pending = [r for r in store['view'] if r['from'] == 'me' and r['at'] > upto and r.get('call') != 'end']
@@ -866,7 +879,20 @@ def make_chat(store, cfg):
     print(f"[메모] {'썼음' if memos else '없음'}")      # 내용은 안 찍음 (로그는 공개)
     text = MEMO.sub('', text or '').strip()
     text, ex = take_extras(text, at)
-    patch = dict(ex, chat=to_rows(bubbles(cfg, text), at, model), answered_upto=max(r['at'] for r in pending))
+    bs = bubbles(cfg, text)
+    narr = [b for b in bs if is_narration(b, cfg)]          # 가벼운 모델이 소설처럼 지문(3인칭 서술)을 쓰면 → 말풍선에서 빼서 속마음 메모로
+    if narr:
+        print(f'[지문] {len(narr)}개 → 말풍선에서 뺌')
+        bs = [b for b in bs if b not in narr]
+        memos += narr
+        if not bs:                                         # 대사가 하나도 없으면 한 번 더 (대사만 쓰라고)
+            t2, model = gemini(models(cfg, 'light'), system_prompt(cfg), prompt + fix_josa(f"\n- 중요: 소설 지문이나 3인칭 서술(…했다, …이다)은 절대 쓰지 마. {u}에게 메신저로 직접 보내는 네 말(대사)만, 반말로."),
+                               temperature=float(C(cfg, 'temperature')), think_level=think(cfg, 'chat'), images=imgs, timeout=100)
+            t2 = MEMO.sub('', GACHA_RE.sub('', GIVE_RE.sub('', REACT.sub('', t2 or '')))).strip()
+            t2, ex2 = take_extras(t2, at)
+            ex = dict(ex2, **{k: v for k, v in ex.items() if k not in ex2})
+            bs = [b for b in bubbles(cfg, t2) if not is_narration(b, cfg)] or ['…']
+    patch = dict(ex, chat=to_rows(bs, at, model), answered_upto=max(r['at'] for r in pending))
     if liked:
         patch['like_told'] = [p['id'] for p in liked]
     if photo_rows(patch['chat']):
@@ -983,7 +1009,7 @@ def make_celebration(store, cfg):
     except SystemExit as e:
         print('[축하 건너뜀]', str(e).split('\n')[0])
         return None
-    rows = to_rows(bubbles(cfg, text), stamp(), model, nudge=True, celebrate=True)
+    rows = to_rows([b for b in bubbles(cfg, text) if not is_narration(b, cfg)] or bubbles(cfg, text), stamp(), model, nudge=True, celebrate=True)
     print('기념일 축하:', ', '.join(sp))
     return {'chat': rows, 'celebrated': day, 'push': {'title': C(cfg, 'ai_name'), 'body': clip(preview(rows), 90), 'tag': 'celebrate'}}
 
@@ -1044,7 +1070,7 @@ def make_nudge(store, cfg):
     text, ex = take_extras(text, at)
     vm = [x.strip() for x in VM_RE.findall(text or '') if x.strip()] if calling else []
     text = VM_RE.sub('', text or '').strip()
-    rows = to_rows(bubbles(cfg, text), at, model, nudge=True)[:4]
+    rows = to_rows([b for b in bubbles(cfg, text) if not is_narration(b, cfg)] or bubbles(cfg, text), at, model, nudge=True)[:4]
     if calling:
         rows = [r for r in rows if not PHOTO.fullmatch(r.get('text') or '')]
         head = [{'id': new_id('a'), 'from': 'ai', 'text': '', 'call': 'missed', 'at': at, 'model': model, 'nudge': True}]
