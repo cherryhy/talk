@@ -1782,11 +1782,13 @@
     vid: { name: '유튭', bg: 'linear-gradient(160deg,#ff9ec4,#ff5c8a)', html: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5" fill="none" stroke="#fff" stroke-width="1.8"/><path d="M10.4 8.9v6.2l5.1-3.1z" fill="#fff"/></svg>' },
     gos: { name: '썰판', bg: 'linear-gradient(160deg,#ff6a6a,#e8263c)', html: '<svg viewBox="0 0 24 24"><path d="M4.5 6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H11l-4 3.5v-3.5h-.5a2 2 0 0 1-2-2z" fill="#fff"/><path d="M12 7.3c-.6 1.6-2 2.2-2 3.9a2 2 0 0 0 4 0c0-.9-.4-1.4-.8-1.9-.1.7-.5 1-.9 1 .3-1.2.2-2.2-.3-3z" fill="#e8263c"/></svg>' },
     pet: { name: '우리 알', bg: 'linear-gradient(160deg,#fff1c9,#ffc8d8)', html: '<svg viewBox="0 0 24 24"><ellipse cx="12" cy="13" rx="6.5" ry="8" fill="#fff" stroke="#f0c9a8" stroke-width=".8"/><circle cx="9.6" cy="10.5" r="1.2" fill="#ffb3c8"/><circle cx="14" cy="15.5" r="1.5" fill="#ffd77a"/><path d="M8.5 12.6l1.6 1.2 1.3-1.5 1.4 1.4 1.3-1.2 1.4 1.1" fill="none" stroke="#c99a7a" stroke-width=".8"/></svg>' },
+    calls: { name: '전화', bg: 'linear-gradient(160deg,#6ee27c,#2fb84a)', html: '<svg viewBox="0 0 24 24"><path d="M7.2 3.8l2.3 3.3c.4.6.3 1.3-.2 1.8L8 10.1c.9 2.2 3.6 4.9 5.9 5.9l1.2-1.3c.5-.5 1.2-.6 1.8-.2l3.3 2.3c.6.4.8 1.2.4 1.8l-1 1.7c-.5.8-1.4 1.2-2.3 1C10.5 20.2 3.8 13.5 2.7 6.7c-.2-.9.2-1.8 1-2.3l1.7-1c.6-.4 1.4-.2 1.8.4z" fill="#fff"/></svg>' },
+    sms: { name: '문자', bg: 'linear-gradient(160deg,#6ee27c,#2fb84a)', html: '<svg viewBox="0 0 24 24"><path d="M12 4.5c-4.7 0-8.5 3-8.5 6.8 0 2.2 1.3 4.2 3.3 5.4-.2 1.2-.8 2.3-1.6 3.1 1.8 0 3.4-.7 4.6-1.7.7.1 1.4.2 2.2.2 4.7 0 8.5-3 8.5-6.9S16.7 4.5 12 4.5z" fill="#fff"/></svg>' },
     set: { name: '설정', bg: 'linear-gradient(160deg,#a5adb8,#6b7480)', html: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="none" stroke="#fff" stroke-width="2"/><path d="M12 3.5v2.6M12 17.9v2.6M3.5 12h2.6M17.9 12h2.6M6 6l1.8 1.8M16.2 16.2 18 18M6 18l1.8-1.8M16.2 7.8 18 6" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>' }
   };
-  var PH_GRID = ['memo', 'photo', 'cal', 'pet', 'shop', 'loc', 'web', 'vid', 'gos'], PH_DOCK = ['tl', 'set'];
+  var PH_GRID = ['memo', 'photo', 'cal', 'pet', 'shop', 'loc', 'web', 'vid', 'gos', 'calls', 'sms'], PH_DOCK = ['tl', 'set'];
   function phDock() {          // 아래 독에 둘 앱 (최대 4개, 설정에서 고름). 설정은 독이나 화면 어딘가에 꼭 있음
-    var d = ((store.phone || {}).dock || ['tl', 'gos', 'pet', 'set']).filter(function (k) { return PH_ICON[k]; }).slice(0, 4);
+    var ph = store.phone || {}, d = ((ph.dock_v2 && ph.dock) || ['calls', 'sms', 'tl', 'set']).filter(function (k) { return PH_ICON[k]; }).slice(0, 4);
     return d.length ? d : ['tl', 'set'];
   }
   function phInit() {
@@ -1850,16 +1852,19 @@
     $('#phHome').hidden = true; $('#phApp').hidden = false;
     phPaint();
     if (k === 'pet') { PH.petDex = false; PH.petCared = false; }
+    if (k === 'calls' || k === 'sms') { PH.sms = null; PH.callTab = 'all'; }
     if (k === 'memo' && (store.memos || []).some(function (x) { return /^m/.test(x.id || ''); })) {      // 예전에 세가 비밀 메모 칸에 섞여 들어간 내 메모 옮기기
       saveChat(function (d) { var mv = (d.memos || []).filter(function (x) { return /^m/.test(x.id || ''); }); d.memos = (d.memos || []).filter(function (x) { return !/^m/.test(x.id || ''); }); d.my_memos = (d.my_memos || []).concat(mv); }, '내 메모 옮기기').then(phPaint).catch(function () {});
     }
     if (k === 'gos') { PH.post = null; PH.gosTab = 'all'; if (!(store.board || {}).gos_at || Date.now() - Date.parse(store.board.gos_at) > 6 * 36e5) gosGen(false); return; }
+    if ((k === 'calls' || k === 'sms') && phStale(k, 6)) phGen2(k);
     var stale = { shop: 12, loc: 2, web: 6, vid: 8 }[k];         // 오래됐으면 열 때 한 번 새로 (앱 키 한 번 씀)
     if (stale && phStale(k, stale)) phGen(k);
   }
   function phBack() {
     if (PH.app === 'memo' && PH.memo) return phMemoSave(true);
     if (PH.app === 'gos' && PH.post) { PH.post = null; return phPaint(); }
+    if (PH.app === 'sms' && PH.sms) { PH.sms = null; return phPaint(); }
     phHome();
   }
   function phPaint() {
@@ -1876,6 +1881,8 @@
     if (PH.app === 'vid') phVid(body, act);
     if (PH.app === 'gos') phGos(body, act);
     if (PH.app === 'pet') phPet(body, act);
+    if (PH.app === 'calls') phCalls(body, act);
+    if (PH.app === 'sms') phSms(body, act);
   }
   // ---- 메모 (나만 봄)
   function phMemo(body, act) {
@@ -2075,6 +2082,9 @@
     if (e.target.closest('[data-moments]')) return phMoments();
     if ((b = e.target.closest('[data-couple]'))) { var off = !b.checked; try { await saveChat(function (d) { d.phone = d.phone || {}; d.phone.couple_off = off; }, '커플 기념일 보기'); phPaint(); } catch (er) { handleErr(er); } return; }
     if ((b = e.target.closest('[data-order]'))) return phOrder(b.dataset.order);
+    if ((b = e.target.closest('[data-sms]'))) { PH.sms = b.dataset.sms; phPaint(); $('#phBody').scrollTop = 0; return; }
+    if ((b = e.target.closest('[data-ctab2]'))) { PH.callTab = b.dataset.ctab2; return phPaint(); }
+    if ((b = e.target.closest('[data-callnote]'))) { var cl = (PH.callList || [])[+b.dataset.callnote]; if (cl && cl.kind === 'vm' && cl.note) { fxOpen('<div class="ph-od"><div class="ph-oem big">📼</div><b>' + esc(aiName()) + '의 음성 메시지</b><p class="ph-onote">' + esc(cl.note) + '</p></div><button class="btn" id="pdOk">닫기</button>'); $('#pdOk').onclick = fxClose; } else if (cl && cl.me) toast('카톡 앱에서 ' + aiName() + '한테 전화할 수 있어요 📞', 2500); return; }
     if ((b = e.target.closest('[data-petact]'))) return petDo(b.dataset.petact);
     if (e.target.closest('[data-petask]')) return petAskNames();
     if (e.target.closest('[data-petnew]')) {
@@ -2223,8 +2233,8 @@
   function phBadge() { $$('#phHome [data-ph]').forEach(function (b) { b.classList.toggle('busy', !!PH_BUSY[b.dataset.ph]); }); }
   function phStale(kind, hours) { var at = (store.phone || {})[kind + '_at']; return !at || Date.now() - Date.parse(at) > hours * 36e5; }
   function phRefreshBtn(act, kind) {
-    act.hidden = false; act.innerHTML = PH_BUSY[kind] ? '<span class="ph-spin"></span>' : '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-    act.onclick = function () { phGen(kind); };
+    act.hidden = false; var gen = kind === 'calls' || kind === 'sms' ? phGen2 : phGen; act.innerHTML = PH_BUSY[kind] ? '<span class="ph-spin"></span>' : '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    act.onclick = function () { gen(kind); };
   }
   function phBusyLine(kind, txt) { return PH_BUSY[kind] ? '<p class="ph-busy">' + esc(aiName()) + iga(aiName()) + ' ' + txt + '…</p>' : ''; }
   function won(n) { return '₩' + Number(n || 0).toLocaleString('ko-KR'); }
@@ -2521,6 +2531,90 @@
       if (ns.length) await saveChat(function (d) { if (d.pet) d.pet.names = ns; }, '이름 후보');
     } catch (e) { toast('⚡ ' + snsFailText(e), 4000); }
     finally { PH_BUSY.petname = false; phPaint(); }
+  }
+
+  // ---- 📞 전화 (최근 통화: 카톡 통화 기록 + 앱 키로 만든 다른 전화) · 💬 문자 (스팸·알림, 세가·하트 관련)
+  function phCallLog() {
+    var out = [], ch = store.chat || [], a = aiName();
+    ch.forEach(function (r) {
+      if (r.call === 'start') { var en = ch.filter(function (x) { return x.incall === r.incall && x.call === 'end'; })[0], sec = en ? Math.max(1, Math.round((Date.parse(en.at) - Date.parse(r.at)) / 1000)) : 0;
+        out.push({ at: r.at, name: a, kind: r.from === 'me' ? 'out' : 'in', note: sec ? Math.floor(sec / 60) + '분 ' + (sec % 60) + '초' : '', me: 1 }); }
+      if (r.call === 'missed') out.push({ at: r.at, name: a, kind: 'missed', me: 1 });
+      if (r.call === 'vm') out.push({ at: r.at, name: a, kind: 'vm', note: r.text, me: 1 });
+    });
+    (((store.phone || {}).calls) || []).forEach(function (c) { out.push(c); });
+    return out.sort(function (x, y) { return x.at < y.at ? 1 : -1; }).slice(0, 60);
+  }
+  function phCalls(body, act) {
+    phRefreshBtn(act, 'calls');
+    var tab = PH.callTab || 'all', ls = phCallLog().filter(function (c) { return tab === 'all' || c.kind === 'missed'; });
+    body.innerHTML = '<div class="ph-seg2"><button data-ctab2="all" class="' + (tab === 'all' ? 'on' : '') + '">모두</button><button data-ctab2="missed" class="' + (tab === 'missed' ? 'on' : '') + '">부재중</button></div>' +
+      phBusyLine('calls', '전화 기록 불러오는 중') + '<h2 class="ph-big">최근 통화</h2>' + (ls.length ? '<div class="ph-list">' + ls.map(function (c, i) {
+        var ic = c.kind === 'out' ? '↗' : c.kind === 'vm' ? '📼' : c.kind === 'missed' ? '' : '↙';
+        return '<button class="ph-crow' + (c.kind === 'missed' ? ' miss' : '') + '" data-callnote="' + i + '"><i class="ph-cav' + (c.me ? ' ai' : c.spam ? ' sp' : '') + '"' + (c.me ? ' data-ai="1"' : '') + '>' + (c.me ? '' : esc(String(c.name || '?').slice(0, 1))) + '</i><div><b>' + esc(c.name) + (c.count > 1 ? ' (' + c.count + ')' : '') + '</b><span>' + ic + ' ' + esc({ in: '수신', out: '발신', missed: '부재중', vm: '음성 메시지' }[c.kind] || '') + (c.label ? ' · ' + esc(c.label) : '') + '</span></div><em>' + esc(c.at.slice(0, 10) === today() ? hm(c.at) : shortDay(c.at)) + '</em></button>';
+      }).join('') + '</div>' : '<p class="empty" style="margin-top:20%">통화 기록이 없어요</p>');
+    PH.callList = ls;
+    $$('#phBody [data-ai]').forEach(paintAvatar);
+  }
+  function phSms(body, act) {
+    phRefreshBtn(act, 'sms');
+    var th = ((store.phone || {}).sms || []).slice().sort(function (x, y) { return (x.msgs[x.msgs.length - 1] || {}).at < (y.msgs[y.msgs.length - 1] || {}).at ? 1 : -1; });
+    if (PH.sms) {
+      var t = th.filter(function (x) { return x.id === PH.sms; })[0];
+      if (t) {
+        $('#phBack').textContent = '‹ 문자';
+        if (t.unread) saveChat(function (d) { ((d.phone || {}).sms || []).forEach(function (x) { if (x.id === t.id) x.unread = false; }); }, '문자 읽음').catch(function () {});
+        body.innerHTML = '<div class="sm-hd"><i class="ph-cav' + (t.kind === 'person' ? '' : ' sp') + '">' + esc(String(t.from).slice(0, 1)) + '</i><b>' + esc(t.from) + '</b>' + (t.kind === 'spam' ? '<span class="sm-spam">스팸으로 의심돼요</span>' : '') + '</div>' +
+          '<div class="sm-msgs">' + t.msgs.map(function (m) { return '<div class="sm-day">' + esc(shortDay(m.at) + ' ' + hm(m.at)) + '</div><div class="sm-b">' + esc(m.text).replace(/\n/g, '<br>') + '</div>'; }).join('') + '</div>';
+        return;
+      }
+      PH.sms = null;
+    }
+    $('#phBack').textContent = '‹ 홈';
+    body.innerHTML = phBusyLine('sms', '문자 오는 중') + '<h2 class="ph-big">메시지</h2>' + (th.length ? '<div class="ph-list">' + th.map(function (t) {
+      var last = t.msgs[t.msgs.length - 1] || {};
+      return '<button class="sm-row" data-sms="' + esc(t.id) + '">' + (t.unread ? '<u></u>' : '') + '<i class="ph-cav' + (t.kind === 'person' ? '' : ' sp') + '">' + esc(String(t.from).slice(0, 1)) + '</i><div><b>' + esc(t.from) + '</b><span>' + esc(String(last.text || '').replace(/\s+/g, ' ').slice(0, 60)) + '</span></div><em>' + esc(last.at && last.at.slice(0, 10) === today() ? hm(last.at) : shortDay(last.at)) + '</em></button>';
+    }).join('') + '</div>' : (PH_BUSY.sms ? '' : '<p class="empty" style="margin-top:25%">문자가 없어요<br>오른쪽 위 ↻ 를 눌러 보세요</p>'));
+  }
+  async function phGen2(kind) {        // 전화·문자 새로 받기 (앱 키 한 번)
+    if (PH_BUSY[kind]) return;
+    if (!directKeys().length) return toast('⚡ 설정에 앱 키를 넣어야 쓸 수 있어요', 3500);
+    PH_BUSY[kind] = true; phPaint(); phBadge();
+    try {
+      var u = userName(), a = aiName(), ph = store.phone || {}, now = Date.now();
+      var head = dJosa('지금은 ' + dDateLabel(today()) + ' ' + stamp().slice(11, 16) + dTodayNote(today()) + '.\n\n') + '# 기억\n' + (((store.memory || {}).summary) || '(아직 없음)') + '\n\n# 최근 대화\n' + dHistory() + '\n\n' + dPhoneDigest() + '# 할 일\n';
+      var task = kind === 'calls'
+        ? u + '의 휴대폰 최근 통화 목록에 새로 생긴 통화 3~5개를 만들어 줘. ' + a + '(너) 말고 다른 사람·번호로. 네 세계관에 맞게.\n' +
+          '- 섞어서: 스팸·광고 전화, 택배·배달, ' + u + '의 지인, 모르는 번호. 그중 1~2개는 너(' + a + ')와 관련 있게 웃기게 (네 회사·동료가 ' + u + '를 찾음, 네가 몰래 예약한 가게에서 확인 전화, 네 팬이 번호를 알아내서 건 전화 등).\n' +
+          '- name 은 연락처 이름이나 번호(010-1234-5678 / 1588-0000 꼴), kind 는 in/out/missed, label 은 휴대전화·스팸 의심·발신 번호 표시 같은 작은 표시, spam 은 true/false, count 는 같은 번호 연속 횟수.\n' +
+          '- 이전 목록: ' + ((ph.calls || []).slice(-8).map(function (c) { return c.name; }).join(', ') || '(없음)') + '\n- JSON 으로만: {"calls":[{"name":"...","kind":"missed","label":"...","spam":false,"count":1}]}'
+        : u + '의 휴대폰 문자함에 새로 온 문자 3~5개를 만들어 줘. 대부분은 스팸·광고·알림인데, 너(' + a + ')와 ' + u + ' 관련으로 웃기게. 네 세계관에 맞게.\n' +
+          '- 예: 커플 사진관·커플링 광고, 네 굿즈 스토어 광고, 네가 몰래 시킨 꽃·선물 배송 알림, 네 회사 보안팀 안내, 위치 공유 알림, 카드 결제 알림(네가 ' + u + ' 선물 산 것), 가끔 네가 카톡 말고 문자로 보낸 짧은 한마디.\n' +
+          '- from 은 보낸 곳 이름이나 번호, kind 는 spam/notice/person, msgs 는 1~3개 문자(광고는 (광고) 표시, 수신거부 번호 같은 디테일도).\n' +
+          '- 이전 문자: ' + ((ph.sms || []).slice(-8).map(function (t) { return t.from; }).join(', ') || '(없음)') + '\n- JSON 으로만: {"sms":[{"from":"...","kind":"spam","msgs":["..."]}]}';
+      var res = await geminiDirect(dSystem(), head + dJosa(task), { max: 2048, timeout: 45000, hedge: 10000, json: true }), j = dJSON(res.text);
+      var ago = function (i, n) { return stamp(new Date(now - (n - 1 - i) * (15 + Math.random() * 90) * 6e4)); };
+      if (kind === 'calls') {
+        var cs = (j.calls || []).filter(function (c) { return c && c.name; }).slice(0, 5);
+        if (!cs.length) throw new Error('통화가 안 왔어요');
+        cs = cs.map(function (c, i) { return { at: ago(i, cs.length), name: String(c.name).slice(0, 24), kind: ['in', 'out', 'missed'].indexOf(c.kind) >= 0 ? c.kind : 'missed', label: String(c.label || '').slice(0, 20), spam: !!c.spam, count: Math.max(1, c.count | 0 || 1) }; });
+        await saveChat(function (d) { d.phone = d.phone || {}; d.phone.calls = (d.phone.calls || []).concat(cs).slice(-60); d.phone.calls_at = stamp(); }, '세가 폰 · 전화');
+      } else {
+        var ss = (j.sms || []).filter(function (t) { return t && t.from && (t.msgs || []).length; }).slice(0, 5);
+        if (!ss.length) throw new Error('문자가 안 왔어요');
+        await saveChat(function (d) {
+          d.phone = d.phone || {}; var th = d.phone.sms = d.phone.sms || [];
+          ss.forEach(function (t, i) {
+            var at = ago(i, ss.length), ms = t.msgs.slice(0, 3).map(function (m) { return { text: String(m).slice(0, 300), at: at }; }), ex = th.filter(function (x) { return x.from === String(t.from).slice(0, 24); })[0];
+            if (ex) { ex.msgs = ex.msgs.concat(ms).slice(-20); ex.unread = true; }
+            else th.push({ id: uid('s'), from: String(t.from).slice(0, 24), kind: ['spam', 'notice', 'person'].indexOf(t.kind) >= 0 ? t.kind : 'spam', msgs: ms, unread: true });
+          });
+          d.phone.sms = th.slice(-40); d.phone.sms_at = stamp();
+        }, '세가 폰 · 문자');
+      }
+      if (PH.app !== kind) toast(PH_ICON[kind].name + ' 새로 왔어요 ✨', 2500);
+    } catch (e) { toast('⚡ ' + snsFailText(e), 4000); }
+    finally { PH_BUSY[kind] = false; phPaint(); phBadge(); }
   }
 
   async function setPhWall(file) {
@@ -3257,8 +3351,8 @@
           var k = dp.dataset.dockpick, cur = phDock().slice(), i = cur.indexOf(k);
           if (i >= 0) cur.splice(i, 1); else { if (cur.length >= 4) return toast('독에는 4개까지예요. 하나 빼고 넣어 주세요', 2500); cur.push(k); }
           if (!cur.length) return toast('하나는 남겨 주세요');
-          store.phone = store.phone || {}; store.phone.dock = cur; paintSnsSet(); if ($('#phHome') && !$('#phHome').hidden) phHome();
-          saveChat(function (d) { d.phone = d.phone || {}; d.phone.dock = cur; }, '독 바꾸기').catch(handleErr);
+          store.phone = store.phone || {}; store.phone.dock = cur; store.phone.dock_v2 = true; paintSnsSet(); if ($('#phHome') && !$('#phHome').hidden) phHome();
+          saveChat(function (d) { d.phone = d.phone || {}; d.phone.dock = cur; d.phone.dock_v2 = true; }, '독 바꾸기').catch(handleErr);
           return;
         }
         if (e.target.closest('[data-nmsave]')) return saveTlNames();
