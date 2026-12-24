@@ -474,9 +474,10 @@ def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_
                             time.sleep(20)          # 분당 한도 → 잠깐 쉬고 한 번 더
                             continue
                         SPENT.add((name, model))
-                        if 'PerMinute' not in full:
+                        qid = ','.join(sorted(set(re.findall(r'"quotaId"\s*:\s*"([A-Za-z]+)', full))))[:120] or '이유 없음'
+                        if 'PerDay' in full:            # 진짜 '하루 한도'일 때만 오늘 내내 건너뜀 (그냥 붐벼서 429 주는 경우도 있음)
                             NEW_SPENT[f'{name}|{model}'] = quota_day()
-                        print(f'[한도] {name} · {model} → 다음 키')
+                        print(f'[한도] {name} · {model} → 다음 키 ({qid})')
                         break
                     if e.code in (500, 503) and attempt == 0:
                         time.sleep(8)
@@ -508,7 +509,7 @@ def load_store():
     s.setdefault('memory', {'summary': '', 'upto': ''})
     STORE_REF['s'] = s
     day = quota_day()
-    for k, v in (s.get('quota_spent') or {}).items():       # 오늘 이미 한도 찬 (키, 모델)은 부르지도 않고 건너뜀
+    for k, v in (s.get('quota_spent2') or {}).items():       # 오늘 이미 한도 찬 (키, 모델)은 부르지도 않고 건너뜀
         if v == day and '|' in k:
             SPENT.add(tuple(k.split('|', 1)))
     OOC[:] = [m.strip() for r in s['chat'] if r.get('from') == 'me'
@@ -1629,9 +1630,9 @@ def apply(store, patch):
     if patch.get('pet_care'):
         for a in patch['pet_care']['acts']:
             pet_act(store, a, 'ai', patch['pet_care']['at'])
-    if patch.get('quota_spent'):
+    if patch.get('quota_spent2'):
         d = quota_day()
-        store['quota_spent'] = {k: v for k, v in dict(store.get('quota_spent') or {}, **patch['quota_spent']).items() if v == d}
+        store['quota_spent2'] = {k: v for k, v in dict(store.get('quota_spent2') or {}, **patch['quota_spent2']).items() if v == d}
     if patch.get('trend_req_clear'):
         store.pop('trend_req', None)
     if patch.get('mood'):
@@ -1753,7 +1754,7 @@ def main():
         elif patch.get('reply'):
             patch['push'] = {'title': C(cfg, 'ai_name'), 'body': '편지에 답글이 달렸어요', 'tag': 'reply'}
     if NEW_SPENT:
-        patch = dict(patch or {}, quota_spent=NEW_SPENT)
+        patch = dict(patch or {}, quota_spent2=NEW_SPENT)
         print(f"[한도 기억] {', '.join(NEW_SPENT)} → 오늘은 건너뜀")
     if patch and a.out:
         write_plain(a.out, patch)
