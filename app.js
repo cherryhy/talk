@@ -887,6 +887,7 @@
     var u = cfg.user_name || '나', about = String((cfg.tl_friends || {}).about || '').trim().slice(0, 1500);
     var out = '# 아는 커플 (SNS 친구): ' + fr.map(function (f) { return f.name + '(' + acc(f.id).handle + ', id=' + f.id + ')'; }).join(' · ') + '\n' +
       (about ? '- 친구한테 받은 소개 (이 설정 그대로 행동):\n' + about.split('\n').map(function (l) { return '    ' + l; }).join('\n') + '\n' : '') +
+      fr.filter(function (f) { return String(f.about || '').trim(); }).map(function (f) { return '- ' + f.name + ' 소개: ' + String(f.about).trim().replace(/\s*\n\s*/g, ' / ').slice(0, 600) + '\n'; }).join('') +
       '- 맞팔: ' + fr.map(function (f) { return f.name + ' ↔ ' + [f.f_off ? '네 공계' : '', f.f_sec ? '네 비계' : '', f.f_mine ? u + ' 계정' : ''].filter(Boolean).concat(['서로']).join(', '); }).join(' / ') + '. 맞팔 아닌 사이는 서로 잘 모르는 척.\n' +
       '- 너는 상냥한 사람이 아니야. 이 커플한테도 친절하지 않아: 무심하고 퉁명, 귀찮아하고 칭찬에 인색해. 맞팔이어도 그냥 아는 사이 정도로 짧게 툭. 맞팔이 아니면 거의 상대 안 함. ' + u + '이(가) 그 사람들이랑 친해 보이면 살짝 못마땅해해도 좋아.\n' +
       '- 이 커플은 너희랑 다른 세계관 사람들이야. SNS 맞팔로 알게 된 사이. 그쪽 설정(직업·세계·배경)은 소개 그대로 두고 네 세계 것으로 바꾸지 마. 너희 세계 설정도 그쪽에 억지로 섞지 마.\n' +
@@ -1649,7 +1650,7 @@
       '- 비계 글: 꾸밈없는 혼잣말, 짧게. 위에서 정한 주제로. ' + u + '이(가) 볼 걸 알고 쓰는 듯한 느낌이 가끔 나도 좋아. 혼자 쓰는 계정이라 가끔(다섯 번에 한 번쯤) 거친 말이나 가벼운 욕(아 씨, 젠장 정도)이 섞여도 돼. fans 는 빈칸.\n') +
       '- trends: 지금 네 세계관 속 SNS 실시간 트렌드 4~5개. 1~2개는 네 공계 글·팬 반응·요즘 소문과 엮인 것 (예: 공계 해시태그, \'세가 반말\', \'세가 요즘 달라짐\' 같은 팬들 화제), 나머지는 네 세계관의 다른 소식·유행·동네 일. label 은 짧게 (해시태그 가능), kind 는 \'실시간 트렌드\' / \'트렌드 중\' / \'(분야) · 트렌드\' 같은 작은 표시, about 은 무슨 얘긴지 한 줄.\n' +
       (FR_ON ? dJosa('- 👥 이번엔 친구 커플도 글을 올려: friends 에 1~2개. who 는 ' + frList().map(function (f) { return f.id + '(' + f.name + ')'; }).join(' / ') + ', 소개 설정 그대로 그 사람 말투·성격으로 (둘 사이 꽁냥, 일상, 데이트 등). likes 는 수십~수백.\n' +
-        '  그 글의 replies 0~2개: who 는 짝꿍 친구, 또는 official(네 공계 — 그 친구랑 맞팔일 때만, 퉁명하고 짧게 툭), 또는 secret(네 비계 — 비계 맞팔일 때만, 반말 혼잣말 투). ' + (cfg.user_name || '나') + ' 댓글은 쓰지 마 (본인이 직접 달아).\n') : '') +
+        '  그 글의 replies 0~2개: who 는 그 친구의 짝꿍(소개상 연인)이나 친한 다른 친구, 또는 official(네 공계 — 그 친구랑 맞팔일 때만, 퉁명하고 짧게 툭), 또는 secret(네 비계 — 비계 맞팔일 때만, 반말 혼잣말 투). ' + (cfg.user_name || '나') + ' 댓글은 쓰지 마 (본인이 직접 달아).\n') : '') +
       '- JSON 으로만 답해: {' + (FR_ON ? '"friends":[{"who":"fr1","text":"...","likes":숫자,"replies":[{"who":"fr2 또는 official","text":"..."}]}],' : '') + '"trends":[{"label":"...","kind":"...","about":"..."}],"posts":[{"account":"official 또는 secret","text":"...","likes":숫자,"fans":[{"name":"...","handle":"@...","text":"...","reply":""}],"ko":"","rt":{"name":"","handle":"","text":"","ko":""}}]} (ko 는 독일어로 썼을 때만 한국어 번역. rt 는 알티할 때만 채우고, 아니면 빈칸)';
     var res = await geminiDirect(dSystem(), p, { max: 4096, timeout: 45000, hedge: 10000, json: true });
     var j = dJSON(res.text), base = Date.now();
@@ -3397,7 +3398,7 @@
     var el = $('#snsSet');
     if (!el) {
       el = document.createElement('div'); el.id = 'snsSet'; el.className = 'sns-set';
-      el.addEventListener('click', function (e) {
+      el.addEventListener('click', async function (e) {
         if (e.target === el || e.target.closest('[data-close]')) return el.remove();
         if (e.target.closest('[data-bell]')) return snsBell().then(paintSnsSet);
         var b = e.target.closest('[data-avpic]');
@@ -3416,6 +3417,7 @@
         }
         if (e.target.closest('[data-nmsave]')) return saveTlNames();
         if (e.target.closest('[data-frsave]')) return saveFriends();
+        if (e.target.closest('[data-fradd]')) { FR_EXTRA++; var keep = snsFrDraft(); await paintSnsSet(); snsFrDraft(keep); var tx = $$('#snsSet [data-frn]'); if (tx.length) tx[tx.length - 1].focus(); return; }
       });
       document.body.appendChild(el);
     }
@@ -3446,24 +3448,36 @@
     return '<div class="sns-sec"><div class="sns-lab">🤝 맞팔</div>' + ck('flom', fl.om, '🌐 세가 공계 ↔ 💗 내 계정') + ck('flsm', fl.sm, '🔒 세가 비계 ↔ 💗 내 계정') + '</div>' +
       '<div class="sns-sec"><div class="sns-lab">👥 친구네 페어</div><p class="sns-hint">친구한테 받은 캐릭터 소개를 그대로 붙여 넣어 주세요. 가끔 글을 올리고, 세가도 아는 사이가 돼요.</p>' +
       '<textarea data-frabout rows="6" placeholder="둘의 이름, 성격, 관계, 말투…">' + esc(f.about || '') + '</textarea>' +
-      ['fr1', 'fr2'].map(function (id, i) {
+      frSlots().map(function (id, i) {
         var x = ls.filter(function (y) { return y.id === id; })[0] || {};
         return '<div class="sns-fr"><div class="sns-av">' + (String(x.name || '').trim() ? tlAv(id) : '<i class="tl-av frd">' + (i + 1) + '</i>') + '<div class="sns-nm"><b>친구 ' + (i + 1) + '</b><span>' + esc(x.handle ? '@' + hNorm(x.handle) : '') + '</span></div>' +
           (String(x.name || '').trim() ? '<button class="tl-pbtn" data-avpic="' + id + '">📷</button>' + (cfg['tl_av_' + id] ? '<button class="tl-pbtn" data-avdel="' + id + '">기본</button>' : '') : '') + '</div>' +
           '<div class="sns-ed"><input data-frn="' + id + '" value="' + esc(x.name || '') + '" placeholder="이름"><input data-frh="' + id + '" value="' + esc(x.handle ? '@' + hNorm(x.handle) : '') + '" placeholder="@아이디" autocapitalize="off" autocomplete="off"></div>' +
-          ck('fro="' + id + '"', x.f_off, '🌐 세가 공계와 맞팔') + ck('frs="' + id + '"', x.f_sec, '🔒 세가 비계와 맞팔') + ck('frm="' + id + '"', x.f_mine, '💗 내 계정과 맞팔') + '</div>';
-      }).join('') + '<button class="btn" data-frsave="1">친구 · 맞팔 저장</button></div>';
+          ck('fro="' + id + '"', x.f_off, '🌐 세가 공계와 맞팔') + ck('frs="' + id + '"', x.f_sec, '🔒 세가 비계와 맞팔') + ck('frm="' + id + '"', x.f_mine, '💗 내 계정과 맞팔') +
+          '<textarea data-frab="' + id + '" rows="2" placeholder="(선택) 이 친구만의 소개 — 다른 커플이면 여기에">' + esc(x.about || '') + '</textarea></div>';
+      }).join('') + (frSlots().length < 8 ? '<button class="btn ghost" data-fradd="1">＋ 친구 칸 추가</button>' : '') + '<button class="btn" data-frsave="1">친구 · 맞팔 저장</button></div>';
+  }
+  var FR_EXTRA = 0;
+  function frSlots() {             // 채운 칸 + 빈 칸 (최대 8칸)
+    var have = frList().map(function (f) { return f.id; }), n = Math.min(8, Math.max(2, have.length + 1, have.reduce(function (m, id) { return Math.max(m, +id.slice(2)); }, 0)) + FR_EXTRA);
+    var out = []; for (var i = 1; i <= n; i++) out.push('fr' + i); return out;
   }
   async function saveFriends() {
     var q = function (sel) { return $('#snsSet ' + sel); };
-    var v = { about: q('[data-frabout]').value.trim().slice(0, 3000), list: ['fr1', 'fr2'].map(function (id) {
-      return { id: id, name: q('[data-frn="' + id + '"]').value.trim().slice(0, 30), handle: q('[data-frh="' + id + '"]').value.trim().replace(/^@+/, '').replace(/[^0-9A-Za-z_.]/g, '').slice(0, 24), f_off: q('[data-fro="' + id + '"]').checked, f_sec: q('[data-frs="' + id + '"]').checked, f_mine: q('[data-frm="' + id + '"]').checked };
+    var v = { about: q('[data-frabout]').value.trim().slice(0, 3000), list: $$('#snsSet [data-frn]').map(function (el) { return el.dataset.frn; }).map(function (id) {
+      return { id: id, name: q('[data-frn="' + id + '"]').value.trim().slice(0, 30), about: (q('[data-frab="' + id + '"]') || {}).value ? q('[data-frab="' + id + '"]').value.trim().slice(0, 1200) : '', handle: q('[data-frh="' + id + '"]').value.trim().replace(/^@+/, '').replace(/[^0-9A-Za-z_.]/g, '').slice(0, 24), f_off: q('[data-fro="' + id + '"]').checked, f_sec: q('[data-frs="' + id + '"]').checked, f_mine: q('[data-frm="' + id + '"]').checked };
     }).filter(function (x) { return x.name; }) };
     var fl = { om: q('[data-flom]').checked, sm: q('[data-flsm]').checked };
     try {
       await track(Core.modifyJSON(CONFIG, {}, function (d) { d.tl_friends = v; d.tl_follow = fl; }, 'SNS 친구 · 맞팔'));
       cfg.tl_friends = v; cfg.tl_follow = fl; toast('저장했어요 🤝'); renderFeed(); paintSnsSet();
     } catch (e) { handleErr(e); }
+  }
+  function snsFrDraft(put) {       // 칸 추가할 때 적던 내용 지키기
+    var els = $$('#snsSet [data-frabout], #snsSet [data-frn], #snsSet [data-frh], #snsSet [data-frab], #snsSet .sns-ck input');
+    var key = function (el) { return Array.prototype.map.call(el.attributes, function (a) { return /^data-/.test(a.name) ? a.name + '=' + a.value : ''; }).join(''); };
+    if (!put) { var o = {}; els.forEach(function (el) { o[key(el)] = el.type === 'checkbox' ? el.checked : el.value; }); return o; }
+    els.forEach(function (el) { var k = key(el); if (k in put) { if (el.type === 'checkbox') el.checked = put[k]; else el.value = put[k]; } });
   }
   async function saveTlNames() {
     var v = {};

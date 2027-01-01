@@ -249,7 +249,8 @@ def phone_digest(store, cfg):
     fr = friends_list(cfg)
     if fr:
         about = clip(str((cfg.get('tl_friends') or {}).get('about') or '').strip(), 800)
-        out.append('- 아는 커플(SNS 친구): ' + ', '.join(f['name'] for f in fr) + (f" — 친구한테 받은 소개: {about}" if about else '') +
+        each = ' / '.join(f"{f['name']}: {clip(str(f.get('about')).strip(), 200)}" for f in fr if str(f.get('about') or '').strip())
+        out.append('- 아는 커플(SNS 친구): ' + ', '.join(f['name'] for f in fr) + (f" — 친구한테 받은 소개: {about}" if about else '') + (f" — 각자: {each}" if each else '') +
                    " (너희랑 다른 세계관 사람들, SNS 맞팔로 알게 된 사이. 얘기 나오면 이 설정대로. 넌 상냥한 사람이 아니라 걔네한테도 딱히 친절하지 않아"
                    + (". 네 비계도 알아" if any(f.get('f_sec') for f in fr) else ". 걔네는 네 비계를 몰라") + ")")
     if not out:
