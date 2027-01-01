@@ -952,7 +952,7 @@
       if ($('#snsSet')) { var keep = snsFrDraft(); await paintSnsSet(); snsFrDraft(keep); }
     } catch (e) { handleErr(e); }
   }
-  function feedList() { if (tlView === 'friends') return (store.feed || []).filter(function (p) { return isFr(p.by); }).slice().reverse(); return (store.feed || []).filter(function (p) { return p.by === tlView || (p.by === 'mine' && mentionOf(p.text) === tlView) || (tlView === 'mine' && isFr(p.by) && frOf(p.by)); }).slice().reverse(); }   // 💗 내 계정엔 친구네 글도 (내 홈 탐라처럼)
+  function feedList() { if (tlView === 'friends') return (store.feed || []).filter(function (p) { return isFr(p.by); }).slice().reverse(); return (store.feed || []).filter(function (p) { return p.by === tlView || (p.by === 'mine' && mentionOf(p.text) === tlView) || (tlView === 'mine' && (p.by === 'official' || p.by === 'secret' || (isFr(p.by) && frOf(p.by)))); }).slice().reverse(); }   // 💗 내 계정 = 홈 탐라 (세가 공계·비계·친구네·내 글 시간순)
   // 멘션: 내 글에 @공계/@비계 아이디가 있으면 그 계정으로 답하고, 그 계정 타임라인에도 보여 줌
   function hNorm(h) { return String(h || '').replace(/^@/, '').toLowerCase(); }
   function mentionOf(t) {
