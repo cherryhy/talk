@@ -1680,7 +1680,7 @@
     var u = cfg.user_name || '나', feed = store.feed || [];
     var frO = frList().filter(function (f) { return f.f_off; }), frS = frList().filter(function (f) { return f.f_sec; });
     FR_ON = (frO.length || frS.length) > 0 && Math.random() < 0.6;
-    var frM = frList(); FRP_ON = frM.length > 0 && Math.random() < 0.35;
+    var frM = frList(); FRP_ON = frM.length > 0 && Math.random() < 0.85;
     var fnm = function (ls) { return ls.map(function (f) { return f.id + '=' + f.name + ' ' + acc(f.id).handle; }).join(', ') || '(없음)'; };
     var p = dHead() + '# 기억\n' + (((store.memory || {}).summary) || '(아직 없음)') + '\n\n# 최근 ' + u + '와의 대화\n' + dHistory() + '\n\n# 지금까지 올라온 SNS 글\n' + dFeedDigest(8) + '\n\n' + dPhoneDigest() + dFeedRules() +
       '\n# 할 일\n지금 SNS에 새로 올릴 글을 정해 줘: 공계 1개, 비계 1~2개.\n' + dFeedVariety() + dJosa(
@@ -1698,7 +1698,7 @@
         '  friends 는 순서대로 이어지는 답글 줄기야: 첫 번째는 네 글에 단 답글, 그다음부터는 바로 앞 답글에 단 답글. 친구끼리 한두 번 (필요하면 두세 번) 핑퐁, 총 2~4개. 트위터 답글처럼 text 는 상대 @아이디 로 시작.\n' +
         '  중간이나 끝에 너(그 글의 계정: who=official 또는 secret)가 퉁명하게 짧게 한마디 끼어도 돼. 친구들은 소개 설정 그대로의 말투로. ' + u + ' 답글은 쓰지 마.\n') : '') +
       '- JSON 으로만 답해: {"trends":[{"label":"...","kind":"...","about":"..."}],"posts":[{"account":"official 또는 secret","text":"...","likes":숫자,"fans":[{"name":"...","handle":"@...","text":"...","reply":""}],"ko":"","rt":{"name":"","handle":"","text":"","ko":""}}]} (ko 는 독일어로 썼을 때만 한국어 번역. rt 는 알티할 때만 채우고, 아니면 빈칸)';
-    if (FRP_ON) p = p.replace('\n- JSON 으로만 답해: {', dJosa('\n- 💞 이번엔 친구 커플도 자기 계정에 글을 올려 (' + u + ' 홈 타임라인에 뜸): friend_posts 에 1~2개. who 는 ' + fnm(frM) + '. 소개 설정 그대로 그 사람 말투로 — 둘이 꽁냥대는 글, 데이트, 서로 놀리기, 일상. likes 는 수십~수백.\n' +
+    if (FRP_ON) p = p.replace('\n- JSON 으로만 답해: {', dJosa('\n- 💞 이번엔 친구 커플도 자기 계정에 글을 올려 (' + u + ' 홈 타임라인에 뜸): friend_posts 에 2~3개 (꼭 넣어). who 는 ' + fnm(frM) + '. 소개 설정 그대로 그 사람 말투로 — 둘이 꽁냥대는 글, 데이트, 서로 놀리기, 일상. likes 는 수십~수백.\n' +
       '  각 글의 replies 는 순서대로 이어지는 답글 줄기 (첫 번째는 그 글에 단 답글, 다음은 바로 앞 답글에 단 답글): 주로 짝꿍(소개상 연인)과 핑퐁 한두 번 (필요하면 두세 번), 총 1~4개. text 는 상대 @아이디 로 시작.\n' +
       '  너는 그 친구랑 공계 맞팔이면 official, 비계 맞팔이면 secret 으로 가끔 퉁명하게 한마디 껴도 돼 (안 껴도 됨). ' + u + ' 답글은 쓰지 마.') + '\n- JSON 으로만 답해: {"friend_posts":[{"who":"fr1","text":"...","likes":숫자,"replies":[{"who":"fr2","text":"@..."}]}],');
     if (FR_ON) p = p.replace('"fans":[{"name"', '"friends":[{"who":"fr1","text":"@..."},{"who":"fr2","text":"@..."}],"fans":[{"name"');
@@ -1732,17 +1732,31 @@
       var tp = posts.filter(function (x) { return x.by === 'official' ? frO.length : frS.length; })[0];
       if (tp) try { await frThreadDirect(tp, tp.by === 'official' ? frO : frS); } catch (e) { console.log('friend thread', e && e.message); }
     }
-    var frPosts = (FRP_ON ? j.friend_posts || [] : []).filter(function (q) { return q && frOf(q.who) && String(q.text || '').trim(); }).slice(0, 2).map(function (q, i) {
+    var frPosts = FRP_ON ? frMakePosts(j.friend_posts, base, res.model) : [];
+    if (FRP_ON && !frPosts.length) try { frPosts = await frPostsDirect(frM, base); } catch (e) { console.log('friend posts', e && e.message); }   // 빼먹었으면 한 번 더
+    posts = posts.concat(frPosts);
+    var trends = dCleanTrends(j.trends);
+    await saveChat(function (d) { d.feed = d.feed || []; var have = {}; d.feed.forEach(function (x) { have[x.id] = 1; }); posts.forEach(function (x) { if (!have[x.id]) d.feed.push(x); }); d.feed.sort(function (a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; }); d.feed = d.feed.slice(-150); if (trends.length) dTrendsApply(d, { trends: trends }); }, '타임라인 새 글 (바로)');
+  }
+  function frMakePosts(list, base, model) {
+    return (list || []).filter(function (q) { return q && frOf(q.who) && String(q.text || '').trim(); }).slice(0, 3).map(function (q, i) {
       var t0 = base - (9 + 13 * i) * 60000, me = frOf(q.who), prev = null, cm = [];
       (q.replies || []).filter(function (r) { return r && String(r.text || '').trim(); }).slice(0, 5).forEach(function (r) {
         if (!(frOf(r.who) || (r.who === 'official' && me.f_off) || (r.who === 'secret' && me.f_sec))) return;
         var c = { id: uid('f'), by: r.who, text: String(r.text).trim().slice(0, 300), at: stampAt(t0 + 80000 * (cm.length + 1)) }; if (prev) c.reply_to = prev; prev = c.id; cm.push(c);
       });
-      return { id: uid('p'), by: q.who, text: String(q.text).trim().slice(0, 500), at: stampAt(t0), likes: Math.max(0, q.likes | 0), comments: cm, model: res.model, direct: true };
+      return { id: uid('p'), by: q.who, text: String(q.text).trim().slice(0, 500), at: stampAt(t0), likes: Math.max(0, q.likes | 0), comments: cm, model: model, direct: true };
     });
-    posts = posts.concat(frPosts);
-    var trends = dCleanTrends(j.trends);
-    await saveChat(function (d) { d.feed = d.feed || []; var have = {}; d.feed.forEach(function (x) { have[x.id] = 1; }); posts.forEach(function (x) { if (!have[x.id]) d.feed.push(x); }); d.feed.sort(function (a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; }); d.feed = d.feed.slice(-150); if (trends.length) dTrendsApply(d, { trends: trends }); }, '타임라인 새 글 (바로)');
+  }
+  async function frPostsDirect(frM, base) {      // 친구네 글만 따로 (본 호출이 빼먹었을 때)
+    var u = cfg.user_name || '나', fnm = frM.map(function (f) { return f.id + '=' + f.name + ' ' + acc(f.id).handle; }).join(', ');
+    var recent = (store.feed || []).filter(function (p) { return isFr(p.by); }).slice(-6).map(function (p) { return '- ' + acc(p.by).name + ': ' + String(p.text).slice(0, 80); }).join('\n');
+    var pr = dFriends(true) + '\n# 할 일\n친구 커플이 자기 계정에 올린 새 글 2~3개를 만들어 줘 (' + u + ' 홈 타임라인에 뜸). who 는 ' + fnm + '.\n' +
+      '- 소개 설정 그대로 그 사람 말투로: 둘이 꽁냥대는 글, 데이트, 서로 놀리기, 일상. 최근 글이랑 겹치지 않게.\n' + (recent ? '- 최근 친구네 글:\n' + recent + '\n' : '') +
+      '- 각 글의 replies 는 순서대로 이어지는 답글 줄기: 주로 짝꿍과 핑퐁 한두 번 (필요하면 두세 번), 총 1~4개. text 는 상대 @아이디 로 시작. 너(세가)는 맞팔일 때만 가끔 official/secret 으로 퉁명하게 한마디. ' + u + ' 답글은 쓰지 마.\n' +
+      '- JSON 으로만: {"friend_posts":[{"who":"fr1","text":"...","likes":숫자,"replies":[{"who":"fr2","text":"@..."}]}]}';
+    var res = await geminiDirect(dSystem(), dJosa(pr), { max: 1536, timeout: 30000, hedge: 10000, json: true });
+    return frMakePosts(dJSON(res.text).friend_posts, base, res.model);
   }
   async function frThreadDirect(post, first) {     // 새 글 하나에 친구 멘션 답글 줄기 (핑퐁)
     var u = cfg.user_name || '나', all = frList(), fnm = function (ls) { return ls.map(function (f) { return f.id + '=' + f.name + ' ' + acc(f.id).handle; }).join(', '); };
@@ -1806,7 +1820,7 @@
       '- 비계에서는 꾸밈없이 진심으로.\n' +
       '- 공계에서 ' + u + '에게 답했다면, 그걸 본 팬 댓글 fans 를 0~2개 (예: ?? 저분한테만 왜 반말이세요). 팬들은 ' + u + '이(가) 그 사람이라는 건 몰라.\n' +
       (dt ? D_DRAMA_RULE.replace(/\{u\}/g, u).replace('{t}', dt.id) : '') +
-      (frMut.length ? '- 👥 ' + u + ' 계정과 맞팔인 친구(' + frMut.map(function (f) { return f.id + '=' + f.name; }).join(', ') + ')는 가끔(네 번에 한 번쯤) ' + u + '의 새 글에 댓글을 달 수 있어 → friends 에 (없어도 돼). ' + u + '이(가) 글에서 그 친구 아이디를 멘션했으면 그 친구는 꼭 달아. 소개 설정 그대로의 말투로.\n' : '')) +
+      (frMut.length ? '- 👥 ' + u + ' 계정과 맞팔인 친구(' + frMut.map(function (f) { return f.id + '=' + f.name; }).join(', ') + ')는 ' + u + '의 새 글에 자주 댓글을 달아 (두 번에 한 번 이상, 1~2명) → friends 에. ' + u + '이(가) 글에서 그 친구 아이디를 멘션했으면 그 친구는 꼭 달아. 소개 설정 그대로의 말투로.\n' : '')) +
       '- JSON 으로만 답해: {"replies":[{"target":"...","account":"official 또는 secret' + (frList().length ? ' (친구 글 댓글이면 그 친구 id)' : '') + '","text":"...","like":true}],"fans":[{"target":"...","name":"...","handle":"@...","text":"..."}]' + (frMut.length ? ',"friends":[{"target":"...","who":"fr1","text":"..."}]' : '') + (dt ? D_DRAMA_JSON : '') + '}';
     var res = await geminiDirect(dSystem(), pr, { max: 3072, timeout: 40000, hedge: 9000, json: true });
     var j = dJSON(res.text), at = stamp(), ok = {};
