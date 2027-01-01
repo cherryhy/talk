@@ -1670,7 +1670,7 @@
   async function feedPostDirect() {
     var u = cfg.user_name || '나', feed = store.feed || [];
     var frO = frList().filter(function (f) { return f.f_off; }), frS = frList().filter(function (f) { return f.f_sec; });
-    FR_ON = (frO.length || frS.length) > 0 && Math.random() < 0.5;
+    FR_ON = (frO.length || frS.length) > 0 && Math.random() < 0.6;
     var fnm = function (ls) { return ls.map(function (f) { return f.id + '=' + f.name + ' ' + acc(f.id).handle; }).join(', ') || '(없음)'; };
     var p = dHead() + '# 기억\n' + (((store.memory || {}).summary) || '(아직 없음)') + '\n\n# 최근 ' + u + '와의 대화\n' + dHistory() + '\n\n# 지금까지 올라온 SNS 글\n' + dFeedDigest(8) + '\n\n' + dPhoneDigest() + dFeedRules() +
       '\n# 할 일\n지금 SNS에 새로 올릴 글을 정해 줘: 공계 1개, 비계 1~2개.\n' + dFeedVariety() + dJosa(
@@ -1680,10 +1680,10 @@
       '- 공계 글에는 팬·시민·동료가 단 댓글 fans 를 3~5개. 사람마다 말투를 다르게, name 은 그럴듯한 닉네임, handle 은 @로 시작하는 영어 아이디. 그중 1~2개는 너한테 대놓고 추파를 던지는 댓글(외모 칭찬, 밥 먹자, 연락처 등). 다른 팬은 \'요즘 달라졌다\', \'진심인 여자 생긴 듯\' 하고 수군거려도 좋아.\n' +
       '- 추파 댓글에는 네가 공계로 짧고 딱딱하게 선을 긋는 답글 reply 를 달아. 매번 다른 말로, 최근 답글이랑 겹치지 않게. 답글 안 다는 댓글은 reply 를 빈칸으로.\n' +
       '- 비계에서는 가끔(세 번에 한 번쯤) 다른 사람 글을 알티(재게시)해. 마음에 와닿는 문장, 사랑이나 그리움에 관한 짧고 좋은 글, 위로가 되는 말 같은 것. 글쓴이는 지어낸 계정(rt.name, rt.handle)이고 문장도 네가 새로 지어내. 실제 사람·책·노래 가사는 인용하지 마. 그냥 알티면 text 를 비우고, 한마디 얹는 인용이면 text 에 짧게 (예: 이거 딱 그녀석 얘기네).\n' +
-      '- 비계는 ' + u + '하고만 노는 계정이라 다른 사람 반응은 없어 (likes 는 0).\n' +
+      '- 비계는 ' + u + '하고만 노는 계정이라 다른 사람 반응은 없어 (likes 는 0). 단, 비계 맞팔 친구의 friends 답글은 예외.\n' +
       '- 비계 글: 꾸밈없는 혼잣말, 짧게. 위에서 정한 주제로. ' + u + '이(가) 볼 걸 알고 쓰는 듯한 느낌이 가끔 나도 좋아. 혼자 쓰는 계정이라 가끔(다섯 번에 한 번쯤) 거친 말이나 가벼운 욕(아 씨, 젠장 정도)이 섞여도 돼. fans 는 빈칸.\n') +
       '- trends: 지금 네 세계관 속 SNS 실시간 트렌드 4~5개. 1~2개는 네 공계 글·팬 반응·요즘 소문과 엮인 것 (예: 공계 해시태그, \'세가 반말\', \'세가 요즘 달라짐\' 같은 팬들 화제), 나머지는 네 세계관의 다른 소식·유행·동네 일. label 은 짧게 (해시태그 가능), kind 는 \'실시간 트렌드\' / \'트렌드 중\' / \'(분야) · 트렌드\' 같은 작은 표시, about 은 무슨 얘긴지 한 줄.\n' +
-      (FR_ON ? dJosa('- 👥 이번엔 맞팔 친구들이 네 글에 멘션 답글을 달아: 그 post 에 friends 배열. 공계 글엔 공계 맞팔 친구(' + fnm(frO) + ')만, 비계 글엔 비계 맞팔 친구(' + fnm(frS) + ')만. 해당 친구가 없는 글엔 friends 를 빈 배열로. 글 1~2개에만.\n' +
+      (FR_ON ? dJosa('- 👥 이번엔 맞팔 친구들이 네 글에 멘션 답글을 꼭 달아 (빼먹지 마): 그 post 에 friends 배열. 공계 글엔 공계 맞팔 친구(' + fnm(frO) + ')만, 비계 글엔 비계 맞팔 친구(' + fnm(frS) + ')만. 해당 친구가 없는 글엔 friends 를 빈 배열로. 글 1~2개에만.\n' +
         '  첫 답글은 맞팔 친구가 달고, 공계 글이면 핑퐁엔 다른 친구(' + fnm(frList()) + ')도 끼어도 돼.\n' +
         '  friends 는 순서대로 이어지는 답글 줄기야: 첫 번째는 네 글에 단 답글, 그다음부터는 바로 앞 답글에 단 답글. 친구끼리 한두 번 (필요하면 두세 번) 핑퐁, 총 2~4개. 트위터 답글처럼 text 는 상대 @아이디 로 시작.\n' +
         '  중간이나 끝에 너(그 글의 계정: who=official 또는 secret)가 퉁명하게 짧게 한마디 끼어도 돼. 친구들은 소개 설정 그대로의 말투로. ' + u + ' 답글은 쓰지 마.\n') : '') +
@@ -1715,8 +1715,26 @@
       if (isRt(q)) { post.rt = { name: String(q.rt.name || '익명').slice(0, 30), handle: dHandle(q.rt.handle, 'someone'), text: String(q.rt.text).trim().slice(0, 400), likes: 800 + Math.floor(Math.random() * 60000) }; if (String(q.rt.ko || '').trim()) post.rt.ko = String(q.rt.ko).trim().slice(0, 400); }
       return post;
     });
+    if (FR_ON && !posts.some(function (x) { return x.comments.some(function (c) { return isFr(c.by); }); })) {   // 빼먹었으면 친구 답글만 한 번 더
+      var tp = posts.filter(function (x) { return x.by === 'official' ? frO.length : frS.length; })[0];
+      if (tp) try { await frThreadDirect(tp, tp.by === 'official' ? frO : frS); } catch (e) { console.log('friend thread', e && e.message); }
+    }
     var trends = dCleanTrends(j.trends);
     await saveChat(function (d) { d.feed = d.feed || []; var have = {}; d.feed.forEach(function (x) { have[x.id] = 1; }); posts.forEach(function (x) { if (!have[x.id]) d.feed.push(x); }); d.feed.sort(function (a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; }); d.feed = d.feed.slice(-150); if (trends.length) dTrendsApply(d, { trends: trends }); }, '타임라인 새 글 (바로)');
+  }
+  async function frThreadDirect(post, first) {     // 새 글 하나에 친구 멘션 답글 줄기 (핑퐁)
+    var u = cfg.user_name || '나', all = frList(), fnm = function (ls) { return ls.map(function (f) { return f.id + '=' + f.name + ' ' + acc(f.id).handle; }).join(', '); };
+    var pr = dFriends(true) + '\n# 할 일\n네가 방금 ' + (post.by === 'official' ? '공계' : '비계') + '에 올린 글: "' + (post.text || (post.rt && post.rt.text) || '') + '"\n' +
+      '이 글에 맞팔 친구들이 단 멘션 답글 줄기를 만들어 줘. 첫 답글은 ' + fnm(first) + ' 중에서.' + (post.by === 'official' ? ' 그 뒤 핑퐁엔 ' + fnm(all) + ' 누구든.' : ' 그 뒤도 이 친구들만.') + '\n' +
+      '- 순서대로 이어지는 답글: 첫 번째는 네 글에 단 답글, 그다음은 바로 앞 답글에 단 답글. 친구끼리 한두 번 (필요하면 두세 번) 핑퐁, 총 2~4개. text 는 상대 @아이디 로 시작.\n' +
+      '- 친구들은 소개 설정 그대로의 말투로. 중간이나 끝에 너(who=' + post.by + ')가 퉁명하게 짧게 한마디 끼어도 돼. ' + u + ' 답글은 쓰지 마.\n' +
+      '- JSON 으로만: {"friends":[{"who":"fr1","text":"@..."},{"who":"fr2","text":"@..."}]}';
+    var res = await geminiDirect(dSystem(), dJosa(pr), { max: 1024, timeout: 30000, hedge: 10000, json: true }), j = dJSON(res.text);
+    var okW = first.map(function (f) { return f.id; }), okAny = post.by === 'official' ? all.map(function (f) { return f.id; }) : okW, prev = null, t0 = Date.parse(post.at) + 120000;
+    (j.friends || []).filter(function (r) { return r && String(r.text || '').trim(); }).slice(0, 5).forEach(function (r) {
+      if (!prev ? okW.indexOf(r.who) < 0 : (okAny.indexOf(r.who) < 0 && r.who !== post.by)) return;
+      var c = { id: uid('f'), by: r.who, text: String(r.text).trim().slice(0, 300), at: stampAt(Math.min(Date.now(), t0 + 70000 * post.comments.length)) }; if (prev) c.reply_to = prev; prev = c.id; post.comments.push(c);
+    });
   }
   function stampAt(ms) { return stamp(new Date(ms)); }
   var D_DRAMA_P = 0.3, D_DRAMA_GAP_H = 20;     // 내 글에 팬들이 시비 거는 사건 (ai.py DRAMA_ 와 같음)
