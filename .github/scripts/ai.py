@@ -216,6 +216,17 @@ def pet_digest(store, cfg):
                     (lambda td: f" · 오늘 네가 이미 한 돌봄: {', '.join(td)}" if td else '')([{'feed': '밥', 'wash': '씻기', 'play': '놀기', 'sleep': '재우기'}[l['act']] for l in pet.get('log') or [] if str(l.get('at'))[:10] == stamp()[:10] and l.get('who') == 'ai']))
 
 
+def friends_list(cfg):
+    return [x for x in ((cfg.get('tl_friends') or {}).get('list') or []) if isinstance(x, dict) and str(x.get('name') or '').strip() and re.match(r'^fr\d$', str(x.get('id') or ''))]
+
+
+def friend_name(cfg, by):
+    for f in friends_list(cfg):
+        if f['id'] == by:
+            return f['name']
+    return by
+
+
 def phone_digest(store, cfg):
     """네 폰 기록 (쇼핑·위치·검색·영상) — {u}도 '세가 폰'에서 볼 수 있음. 대화에 가끔 자연스럽게"""
     ph, u, out = store.get('phone') or {}, C(cfg, 'user_name'), []
@@ -235,6 +246,11 @@ def phone_digest(store, cfg):
     bt = [f"'{clip(x.get('title') or '', 30)}'" for x in ((store.get('board') or {}).get('posts') or []) if not x.get('mine') and not x.get('hot')][-2:]
     if bt:
         out.append('- 익명 게시판(썰판)에 너희 얘기 글이 돌아: ' + ', '.join(bt))
+    fr = friends_list(cfg)
+    if fr:
+        about = clip(str((cfg.get('tl_friends') or {}).get('about') or '').strip(), 800)
+        out.append('- 아는 커플(SNS 친구): ' + ', '.join(f['name'] for f in fr) + (f" — 친구한테 받은 소개: {about}" if about else '') +
+                   " (얘기 나오면 이 설정대로. 넌 상냥한 사람이 아니라 걔네한테도 딱히 친절하지 않아. 걔네는 네 비계를 몰라)")
     if not out:
         return ''
     return fix_josa(f"# 네 폰 기록 ({u}도 네 폰을 들여다볼 수 있어. 물어보면 아는 척하고, 가끔 먼저 얘기해도 돼)\n" + '\n'.join(out) + '\n\n')
@@ -1157,7 +1173,7 @@ def feed_digest(store, cfg, n=8):
         body = (f"알티 — {rt.get('handle')}: {clip(rt.get('text') or '', 90)}" + (f" / 한마디: {clip(p.get('text') or '', 60)}" if p.get('text') else '')) if rt else clip(p.get('text') or '', 120)
         if p.get('ko'):
             body += fix_josa(f" (독일어로 쓴 글. 뜻: {clip(p['ko'], 100)} — {u}은(는) 못 알아볼 거라 생각하고 씀)")
-        line = f"[{p['at'][5:16].replace('T', ' ')}] ({lab.get(p['by'], p['by'])}) {body}"
+        line = f"[{p['at'][5:16].replace('T', ' ')}] ({lab.get(p['by']) or '친구 ' + friend_name(cfg, p['by'])}) {body}"
         mine = [c for c in p.get('comments') or [] if c.get('by') in ('mine', 'official', 'secret')]
         for c in mine[-3:]:
             who = u if c['by'] == 'mine' else ('네 공계' if c['by'] == 'official' else '네 비계')
@@ -1430,7 +1446,7 @@ def make_feed_reply(store, cfg):
                 blocks.append(f"[target={p['id']}] {u}이(가) 자기 계정에 새 글을 올렸어{mnote}: \"{p['text']}\"\n  댓글:\n{thread or '    (없음)'}")
         else:
             ptext = ((f"(알티한 글 {p['rt'].get('handle', '')}: {p['rt'].get('text', '')})" + (f" 네 한마디: {p['text']}" if p.get('text') else '')) if p.get('rt') else p['text'])
-            blocks.append(f"[target={c['id']}] {lab[p['by']]} 글 \"{clip(ptext, 200)}\"에 {u}이(가) 댓글을 달았어{mnote}: \"{c['text']}\"\n  지금까지 댓글:\n{thread}")
+            blocks.append(f"[target={c['id']}] {lab.get(p['by']) or '친구 ' + friend_name(cfg, p['by'])} 글 \"{clip(ptext, 200)}\"에 {u}이(가) 댓글을 달았어{mnote}: \"{c['text']}\"\n  지금까지 댓글:\n{thread}")
     t = now(); day = t.strftime('%Y-%m-%d')
     dt = drama_target(store, items)
     prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}.\n\n") +
