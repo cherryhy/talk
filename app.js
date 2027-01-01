@@ -938,7 +938,9 @@
       if (file) { toast('사진 올리는 중…', 8000); path = (await Core.uploadImage(file, 'profile')).path; }
       await track(Core.modifyJSON(CONFIG, {}, function (d) { d['tl_av_' + by] = path; }, '타임라인 프사'));
       cfg['tl_av_' + by] = path; delete tlPics[by];
-      toast(file ? '프사를 바꿨어요' : '기본 프사로 돌렸어요'); renderFeed(); if ($('#snsSet')) paintSnsSet();
+      if (path) { try { tlPics[by] = { path: path, url: (await Core.imageURL(path)) || '' }; } catch (e2) { delete tlPics[by]; } }   // 바로 보이게
+      toast(file ? '프사를 바꿨어요' : '기본 프사로 돌렸어요'); renderFeed();
+      if ($('#snsSet')) { var keep = snsFrDraft(); await paintSnsSet(); snsFrDraft(keep); }
     } catch (e) { handleErr(e); }
   }
   function feedList() { if (tlView === 'friends') return (store.feed || []).filter(function (p) { return isFr(p.by); }).slice().reverse(); return (store.feed || []).filter(function (p) { return p.by === tlView || (p.by === 'mine' && mentionOf(p.text) === tlView); }).slice().reverse(); }
