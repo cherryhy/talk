@@ -981,8 +981,7 @@
   }
   function renderFeed() {
     if (!$('#tabFeed')) return;
-    if (tlView === 'friends' && !frList().length) tlView = 'official';
-    if ($('.tl-seg [data-tl=friends]')) $('.tl-seg [data-tl=friends]').hidden = !frList().length;
+    if (tlView === 'friends') tlView = 'official';     // 친구 탭은 없앰 — 친구들은 공계·비계 답글로 나와요
     $$('.tl-seg button').forEach(function (x) { x.classList.toggle('on', x.dataset.tl === tlView); });
     $('#tabFeed').classList.toggle('dark', tlView === 'secret');
     if ($('#tlSearchBtn')) $('#tlSearchBtn').classList.toggle('on', tlView === 'search');
@@ -1639,7 +1638,9 @@
   var FR_ON = false;
   async function feedPostDirect() {
     var u = cfg.user_name || '나', feed = store.feed || [];
-    FR_ON = frList().length > 0 && Math.random() < 0.4;
+    var frO = frList().filter(function (f) { return f.f_off; }), frS = frList().filter(function (f) { return f.f_sec; });
+    FR_ON = (frO.length || frS.length) > 0 && Math.random() < 0.5;
+    var fnm = function (ls) { return ls.map(function (f) { return f.id + '=' + f.name + ' ' + acc(f.id).handle; }).join(', ') || '(없음)'; };
     var p = dHead() + '# 기억\n' + (((store.memory || {}).summary) || '(아직 없음)') + '\n\n# 최근 ' + u + '와의 대화\n' + dHistory() + '\n\n# 지금까지 올라온 SNS 글\n' + dFeedDigest(8) + '\n\n' + dPhoneDigest() + dFeedRules() +
       '\n# 할 일\n지금 SNS에 새로 올릴 글을 정해 줘: 공계 1개, 비계 1~2개.\n' + dFeedVariety() + dJosa(
       (dPhoneDigest() ? '- 위 "네 폰 기록"(둘이 키우는 아이, 쇼핑, 위치, 검색, 캘린더 일정 등)은 비계 글에만 가끔(세 번에 한 번쯤) 자연스럽게 묻어나게 (예: 새벽에 애 밥 주러 일어남 / 딸기우유 24팩 시킴. 누구 때문에). 공계에는 절대 쓰지 마. 팬들은 몰라.\n' : '') +
@@ -1651,19 +1652,17 @@
       '- 비계는 ' + u + '하고만 노는 계정이라 다른 사람 반응은 없어 (likes 는 0).\n' +
       '- 비계 글: 꾸밈없는 혼잣말, 짧게. 위에서 정한 주제로. ' + u + '이(가) 볼 걸 알고 쓰는 듯한 느낌이 가끔 나도 좋아. 혼자 쓰는 계정이라 가끔(다섯 번에 한 번쯤) 거친 말이나 가벼운 욕(아 씨, 젠장 정도)이 섞여도 돼. fans 는 빈칸.\n') +
       '- trends: 지금 네 세계관 속 SNS 실시간 트렌드 4~5개. 1~2개는 네 공계 글·팬 반응·요즘 소문과 엮인 것 (예: 공계 해시태그, \'세가 반말\', \'세가 요즘 달라짐\' 같은 팬들 화제), 나머지는 네 세계관의 다른 소식·유행·동네 일. label 은 짧게 (해시태그 가능), kind 는 \'실시간 트렌드\' / \'트렌드 중\' / \'(분야) · 트렌드\' 같은 작은 표시, about 은 무슨 얘긴지 한 줄.\n' +
-      (FR_ON ? dJosa('- 👥 이번엔 친구 커플도 글을 올려: friends 에 1~2개. who 는 ' + frList().map(function (f) { return f.id + '(' + f.name + ')'; }).join(' / ') + ', 소개 설정 그대로 그 사람 말투·성격으로 (둘 사이 꽁냥, 일상, 데이트 등). likes 는 수십~수백.\n' +
-        '  그 글의 replies 0~2개: who 는 그 친구의 짝꿍(소개상 연인)이나 친한 다른 친구, 또는 official(네 공계 — 그 친구랑 맞팔일 때만, 퉁명하고 짧게 툭), 또는 secret(네 비계 — 비계 맞팔일 때만, 반말 혼잣말 투). ' + (cfg.user_name || '나') + ' 댓글은 쓰지 마 (본인이 직접 달아).\n') : '') +
-      '- JSON 으로만 답해: {' + (FR_ON ? '"friends":[{"who":"fr1","text":"...","likes":숫자,"replies":[{"who":"fr2 또는 official","text":"..."}]}],' : '') + '"trends":[{"label":"...","kind":"...","about":"..."}],"posts":[{"account":"official 또는 secret","text":"...","likes":숫자,"fans":[{"name":"...","handle":"@...","text":"...","reply":""}],"ko":"","rt":{"name":"","handle":"","text":"","ko":""}}]} (ko 는 독일어로 썼을 때만 한국어 번역. rt 는 알티할 때만 채우고, 아니면 빈칸)';
+      (FR_ON ? dJosa('- 👥 이번엔 맞팔 친구들이 네 글에 멘션 답글을 달아: 그 post 에 friends 배열. 공계 글엔 공계 맞팔 친구(' + fnm(frO) + ')만, 비계 글엔 비계 맞팔 친구(' + fnm(frS) + ')만. 해당 친구가 없는 글엔 friends 를 빈 배열로. 글 1~2개에만.\n' +
+        '  첫 답글은 맞팔 친구가 달고, 공계 글이면 핑퐁엔 다른 친구(' + fnm(frList()) + ')도 끼어도 돼.\n' +
+        '  friends 는 순서대로 이어지는 답글 줄기야: 첫 번째는 네 글에 단 답글, 그다음부터는 바로 앞 답글에 단 답글. 친구끼리 한두 번 (필요하면 두세 번) 핑퐁, 총 2~4개. 트위터 답글처럼 text 는 상대 @아이디 로 시작.\n' +
+        '  중간이나 끝에 너(그 글의 계정: who=official 또는 secret)가 퉁명하게 짧게 한마디 끼어도 돼. 친구들은 소개 설정 그대로의 말투로. ' + u + ' 답글은 쓰지 마.\n') : '') +
+      '- JSON 으로만 답해: {"trends":[{"label":"...","kind":"...","about":"..."}],"posts":[{"account":"official 또는 secret","text":"...","likes":숫자,"fans":[{"name":"...","handle":"@...","text":"...","reply":""}],"ko":"","rt":{"name":"","handle":"","text":"","ko":""}}]} (ko 는 독일어로 썼을 때만 한국어 번역. rt 는 알티할 때만 채우고, 아니면 빈칸)';
+    if (FR_ON) p = p.replace('"fans":[{"name"', '"friends":[{"who":"fr1","text":"@..."},{"who":"fr2","text":"@..."}],"fans":[{"name"');
     var res = await geminiDirect(dSystem(), p, { max: 4096, timeout: 45000, hedge: 10000, json: true });
     var j = dJSON(res.text), base = Date.now();
     var isRt = function (q) { return q.account === 'secret' && q.rt && String(q.rt.text || '').trim(); };
     var lst = (j.posts || []).filter(function (q) { return (q.text || isRt(q)) && (q.account === 'official' || q.account === 'secret'); }).slice(0, 3);
     if (!lst.length) throw new Error('올릴 글이 없대요');
-    var frPosts = (FR_ON ? j.friends || [] : []).filter(function (q) { return q && frOf(q.who) && String(q.text || '').trim(); }).slice(0, 2).map(function (q, i) {
-      var t0 = base - 11 * 60000 * (i + 1), me = frOf(q.who);
-      return { id: uid('p'), by: q.who, text: String(q.text).trim().slice(0, 500), at: stampAt(t0), likes: Math.max(0, q.likes | 0), model: res.model, direct: true,
-        comments: (q.replies || []).filter(function (r) { return r && String(r.text || '').trim() && ((frOf(r.who) && r.who !== q.who) || (r.who === 'official' && me.f_off) || (r.who === 'secret' && me.f_sec)); }).slice(0, 2).map(function (r, k) { return { id: uid('f'), by: r.who, text: String(r.text).trim().slice(0, 300), at: stampAt(t0 + 90000 * (k + 1)) }; }) };
-    });
     var posts = lst.map(function (q, i) {
       var t0 = base - 7 * 60000 * (lst.length - 1 - i), at = stampAt(t0), cm = [];
       if (q.account === 'official') (q.fans || []).slice(0, 6).forEach(function (f, k) {
@@ -1672,13 +1671,21 @@
         cm.push({ id: cid, by: 'fan', name: String(f.name || '익명').slice(0, 30), handle: dHandle(f.handle, 'user'), text: String(f.text).slice(0, 300), at: fat });
         if (String(f.reply || '').trim()) cm.push({ id: uid('f'), by: 'official', text: String(f.reply).trim().slice(0, 300), at: fat, reply_to: cid });
       });
+      if (FR_ON) {                 // 👥 친구 멘션 답글 줄기 (핑퐁)
+        var okW = (q.account === 'official' ? frO : frS).map(function (f) { return f.id; }), prev = null, ft = t0 + 40000 * (cm.length + 2);
+        var okAny = q.account === 'official' ? frList().map(function (f) { return f.id; }) : okW;   // 공계는 공개라 핑퐁엔 다른 친구도 낄 수 있음
+        (q.friends || []).filter(function (r) { return r && String(r.text || '').trim(); }).slice(0, 5).forEach(function (r) {
+          if (!prev ? okW.indexOf(r.who) < 0 : (okAny.indexOf(r.who) < 0 && r.who !== q.account)) return;
+          var c = { id: uid('f'), by: r.who, text: String(r.text).trim().slice(0, 300), at: stampAt(ft + 70000 * (cm.length)) }; if (prev) c.reply_to = prev; prev = c.id; cm.push(c);
+        });
+      }
       var post = { id: uid('p'), by: q.account, text: (isRt(q) ? dCleanRt(q.text, q.rt) : String(q.text || '').trim()).slice(0, 600), at: at, likes: q.account === 'official' ? Math.max(0, q.likes | 0) : 0, comments: cm, model: res.model, direct: true };
       if (String(q.ko || '').trim() && post.text) post.ko = String(q.ko).trim().slice(0, 600);
       if (isRt(q)) { post.rt = { name: String(q.rt.name || '익명').slice(0, 30), handle: dHandle(q.rt.handle, 'someone'), text: String(q.rt.text).trim().slice(0, 400), likes: 800 + Math.floor(Math.random() * 60000) }; if (String(q.rt.ko || '').trim()) post.rt.ko = String(q.rt.ko).trim().slice(0, 400); }
       return post;
     });
     var trends = dCleanTrends(j.trends);
-    await saveChat(function (d) { d.feed = d.feed || []; var have = {}; d.feed.forEach(function (x) { have[x.id] = 1; }); posts.concat(frPosts).forEach(function (x) { if (!have[x.id]) d.feed.push(x); }); d.feed.sort(function (a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; }); d.feed = d.feed.slice(-150); if (trends.length) dTrendsApply(d, { trends: trends }); }, '타임라인 새 글 (바로)');
+    await saveChat(function (d) { d.feed = d.feed || []; var have = {}; d.feed.forEach(function (x) { have[x.id] = 1; }); posts.forEach(function (x) { if (!have[x.id]) d.feed.push(x); }); d.feed.sort(function (a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; }); d.feed = d.feed.slice(-150); if (trends.length) dTrendsApply(d, { trends: trends }); }, '타임라인 새 글 (바로)');
   }
   function stampAt(ms) { return stamp(new Date(ms)); }
   var D_DRAMA_P = 0.3, D_DRAMA_GAP_H = 20;     // 내 글에 팬들이 시비 거는 사건 (ai.py DRAMA_ 와 같음)
@@ -1707,17 +1714,18 @@
     var lab = { official: '네 공계', secret: '네 비계', mine: u + '의 계정' };
     var blocks = items.map(function (it) {
       var p = it[1], c = it[2];
-      var thread = (p.comments || []).slice(-8).map(function (x) { return '    ' + (x.by === 'official' ? '네 공계' : x.by === 'secret' ? '네 비계' : x.by === 'mine' ? u : (x.name || '팬')) + ': ' + String(x.text || '').slice(0, 100); }).join('\n');
+      var thread = (p.comments || []).slice(-8).map(function (x) { return '    ' + (x.by === 'official' ? '네 공계' : x.by === 'secret' ? '네 비계' : x.by === 'mine' ? u : isFr(x.by) ? '친구 ' + acc(x.by).name + '(' + x.by + ')' : (x.name || '팬')) + ': ' + String(x.text || '').slice(0, 100); }).join('\n');
       if (c && c.reply_to) {                 // 답글: 어느 댓글에 단 건지
         var to = (p.comments || []).filter(function (x) { return x.id === c.reply_to; })[0];
-        if (to) c = Object.assign({}, c, { text: '(↩ ' + ({ official: '네 공계', secret: '네 비계' }[to.by] || to.name || '팬') + ' 댓글 "' + String(to.text || '').slice(0, 60) + '"에 단 답글) ' + c.text });
+        if (to) c = Object.assign({}, c, { text: '(↩ ' + ({ official: '네 공계', secret: '네 비계' }[to.by] || (isFr(to.by) ? '친구 ' + acc(to.by).name : '') || to.name || '팬') + ' 댓글 "' + String(to.text || '').slice(0, 60) + '"에 단 답글) ' + c.text });
       }
       var mt = mentionOf(it[0] === 'post' ? p.text : c.text), mnote = mt ? ' (' + u + '이(가) ' + (mt === 'secret' ? '네 비계를 멘션함 → 꼭 secret 으로 답해' : '네 공계를 멘션함 → 꼭 official 로 답해. 팬들도 다 봐') + ')' : '';
       if (it[0] === 'post' && p.rt) return dJosa('[target=' + p.id + '] ' + u + '이(가) 자기 계정에 다른 사람 글을 알티(재게시)했어' + (p.text ? ', 한마디 붙여서: "' + p.text + '"' : '') + mnote + '\n  원글 (' + (p.rt.handle || '누군가') + '): "' + p.rt.text + '"\n  → ' + u + '이(가) 왜 이걸 알티했을지 생각하고, 알티한 글 내용에 반응해 줘.\n  댓글:\n' + (thread || '    (없음)'));
       if (it[0] === 'post') return dJosa('[target=' + p.id + '] ' + u + '이(가) 자기 계정에 새 글을 올렸어' + mnote + ': "' + p.text + '"\n  댓글:\n' + (thread || '    (없음)'));
       var pt = p.rt ? '(알티한 글 ' + (p.rt.handle || '') + ': ' + p.rt.text + ')' + (p.text ? ' 네 한마디: ' + p.text : '') : p.text;
       if (isFr(p.by)) return dJosa('[target=' + c.id + '] 친구 ' + acc(p.by).name + '(' + p.by + ')의 글 "' + String(p.text).slice(0, 200) + '"에 ' + u + '이(가) 댓글을 달았어: "' + c.text + '"\n  → 이건 ' + acc(p.by).name + '이(가) 답해 (account=' + p.by + ', 그 사람 말투로). 너는 안 끼어도 돼.\n  지금까지 댓글:\n' + (p.comments || []).slice(-8).map(function (x) { return '    ' + (x.by === 'mine' ? u : x.by === 'official' ? '네 공계' : isFr(x.by) ? acc(x.by).name : (x.name || '팬')) + ': ' + String(x.text || '').slice(0, 100); }).join('\n'));
-      return dJosa('[target=' + c.id + '] ' + lab[p.by] + ' 글 "' + String(pt).slice(0, 200) + '"에 ' + u + '이(가) 댓글을 달았어' + (p.by === 'mine' ? mnote : '') + ': "' + c.text + '"\n  지금까지 댓글:\n' + thread);
+      var fw = frPostOf(c.id), fnote = fw ? '\n  → 친구 ' + acc(fw).name + ' 답글에 단 거라 ' + acc(fw).name + '이(가) 답해 (account=' + fw + ', 그 사람 말투로). 네가 퉁명하게 한마디 더 끼고 싶으면 replies 를 하나 더 (account=' + p.by + ').' : '';
+      return dJosa('[target=' + c.id + '] ' + lab[p.by] + ' 글 "' + String(pt).slice(0, 200) + '"에 ' + u + '이(가) 댓글을 달았어' + (p.by === 'mine' ? mnote : '') + ': "' + c.text + '"' + fnote + '\n  지금까지 댓글:\n' + thread);
     });
     var pr = dHead() + '# 기억\n' + (((store.memory || {}).summary) || '(아직 없음)') + '\n\n# 최근 ' + u + '와의 대화\n' + dHistory() + '\n\n' + dPhoneDigest() +
       (dPhoneDigest() ? dJosa('(폰 기록 속 아이·쇼핑 같은 둘만의 일은 비계 답글에서만 언급해. 공계에선 절대 X)\n\n') : '') + dFeedRules() +
@@ -1735,8 +1743,8 @@
     var seenT = {};
     var reps = (j.replies || []).filter(function (r) { if (!ok[r.target] || !String(r.text || '').trim() || seenT[r.target]) return false; seenT[r.target] = 1; return true; }).map(function (r) {
       var fm = forcedAcc(r.target), fp = frPostOf(r.target);
-      if (fp && !fm && r.account !== 'official') fm = fp;      // 친구 글 댓글엔 그 친구가
-      return { target: r.target, account: fm || (r.account === 'secret' ? 'secret' : 'official'), text: String(r.text).trim().slice(0, 300), like: !!r.like, id: uid('f'), at: at };
+      if (fp && !fm && r.account !== 'official' && r.account !== 'secret') fm = fp;      // 친구 글 댓글엔 그 친구가
+      return { target: r.target, account: fm || (isFr(r.account) && frOf(r.account) ? r.account : r.account === 'secret' ? 'secret' : 'official'), text: String(r.text).trim().slice(0, 300), like: !!r.like, id: uid('f'), at: at };
     });
     var fans = (j.fans || []).filter(function (f) { return ok[f.target] && String(f.text || '').trim(); }).slice(0, 3).map(function (f) {
       return { target: f.target, name: String(f.name || '익명').slice(0, 30), handle: dHandle(f.handle, 'user'), text: String(f.text).trim().slice(0, 300), id: uid('f'), at: at };
@@ -1773,8 +1781,13 @@
       });
     }, '타임라인 답글 (바로)');
   }
-  function frPostOf(target) {      // 그 댓글이 친구 글에 달린 거면 그 친구 id
-    var w = null; (store.feed || []).forEach(function (p) { if (isFr(p.by) && (p.comments || []).some(function (c) { return c.id === target; })) w = p.by; }); return w;
+  function frPostOf(target) {      // 그 댓글이 친구 글이나 친구 답글에 단 거면 그 친구 id
+    var w = null; (store.feed || []).forEach(function (p) { (p.comments || []).forEach(function (c) {
+      if (c.id !== target) return;
+      if (isFr(p.by)) w = p.by;
+      var to = c.reply_to && (p.comments || []).filter(function (x) { return x.id === c.reply_to; })[0];
+      if (to && isFr(to.by)) w = to.by;
+    }); }); return w;
   }
   var D_FEED_BUSY = false;
   // ---------------------------------------------------------------- 🔍 트렌드 (ai.py trends_apply · make_trend 와 같음)
