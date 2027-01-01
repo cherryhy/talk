@@ -870,9 +870,9 @@
   function mutuals(k) {          // k 와 서로 팔로우하는 계정들
     var fl = tlFollow(), out = [];
     if (k === 'official') { if (fl.om) out.push('mine'); frList().forEach(function (f) { if (f.f_off) out.push(f.id); }); }
-    if (k === 'secret') { if (fl.sm) out.push('mine'); }
+    if (k === 'secret') { if (fl.sm) out.push('mine'); frList().forEach(function (f) { if (f.f_sec) out.push(f.id); }); }
     if (k === 'mine') { if (fl.om) out.push('official'); if (fl.sm) out.push('secret'); frList().forEach(function (f) { if (f.f_mine) out.push(f.id); }); }
-    if (isFr(k)) { var me = frOf(k) || {}; if (me.f_off) out.push('official'); if (me.f_mine) out.push('mine'); frList().forEach(function (f) { if (f.id !== k) out.push(f.id); }); }
+    if (isFr(k)) { var me = frOf(k) || {}; if (me.f_off) out.push('official'); if (me.f_sec) out.push('secret'); if (me.f_mine) out.push('mine'); frList().forEach(function (f) { if (f.id !== k) out.push(f.id); }); }
     return out;
   }
   function tlFlLine(k) {         // 프로필: 팔로잉 · 팔로워 · 맞팔
@@ -887,9 +887,10 @@
     var u = cfg.user_name || '나', about = String((cfg.tl_friends || {}).about || '').trim().slice(0, 1500);
     var out = '# 아는 커플 (SNS 친구): ' + fr.map(function (f) { return f.name + '(' + acc(f.id).handle + ', id=' + f.id + ')'; }).join(' · ') + '\n' +
       (about ? '- 친구한테 받은 소개 (이 설정 그대로 행동):\n' + about.split('\n').map(function (l) { return '    ' + l; }).join('\n') + '\n' : '') +
-      '- 맞팔: ' + fr.map(function (f) { return f.name + ' ↔ ' + [f.f_off ? '네 공계' : '', f.f_mine ? u + ' 계정' : ''].filter(Boolean).concat(['서로']).join(', '); }).join(' / ') + '. 맞팔 아닌 사이는 서로 잘 모르는 척.\n' +
+      '- 맞팔: ' + fr.map(function (f) { return f.name + ' ↔ ' + [f.f_off ? '네 공계' : '', f.f_sec ? '네 비계' : '', f.f_mine ? u + ' 계정' : ''].filter(Boolean).concat(['서로']).join(', '); }).join(' / ') + '. 맞팔 아닌 사이는 서로 잘 모르는 척.\n' +
       '- 너는 상냥한 사람이 아니야. 이 커플한테도 친절하지 않아: 무심하고 퉁명, 귀찮아하고 칭찬에 인색해. 맞팔이어도 그냥 아는 사이 정도로 짧게 툭. 맞팔이 아니면 거의 상대 안 함. ' + u + '이(가) 그 사람들이랑 친해 보이면 살짝 못마땅해해도 좋아.\n' +
-      (forFeed ? '- 이 커플은 네 비계를 몰라. 비계에 오지도, 비계 얘기를 하지도 않아.\n' : '');
+      '- 이 커플은 너희랑 다른 세계관 사람들이야. SNS 맞팔로 알게 된 사이. 그쪽 설정(직업·세계·배경)은 소개 그대로 두고 네 세계 것으로 바꾸지 마. 너희 세계 설정도 그쪽에 억지로 섞지 마.\n' +
+      (forFeed ? fr.map(function (f) { return f.f_sec ? '- ' + f.name + '은(는) 네 비계랑도 맞팔이라 비계를 알아. 비계에선 너도 반말 속마음 그대로.\n' : '- ' + f.name + '은(는) 네 비계를 몰라. 비계에 오지도, 비계 얘기를 하지도 않아.\n'; }).join('') : '');
     return dJosa(out);
   }
   function acc(k) {
@@ -1648,7 +1649,7 @@
       '- 비계 글: 꾸밈없는 혼잣말, 짧게. 위에서 정한 주제로. ' + u + '이(가) 볼 걸 알고 쓰는 듯한 느낌이 가끔 나도 좋아. 혼자 쓰는 계정이라 가끔(다섯 번에 한 번쯤) 거친 말이나 가벼운 욕(아 씨, 젠장 정도)이 섞여도 돼. fans 는 빈칸.\n') +
       '- trends: 지금 네 세계관 속 SNS 실시간 트렌드 4~5개. 1~2개는 네 공계 글·팬 반응·요즘 소문과 엮인 것 (예: 공계 해시태그, \'세가 반말\', \'세가 요즘 달라짐\' 같은 팬들 화제), 나머지는 네 세계관의 다른 소식·유행·동네 일. label 은 짧게 (해시태그 가능), kind 는 \'실시간 트렌드\' / \'트렌드 중\' / \'(분야) · 트렌드\' 같은 작은 표시, about 은 무슨 얘긴지 한 줄.\n' +
       (FR_ON ? dJosa('- 👥 이번엔 친구 커플도 글을 올려: friends 에 1~2개. who 는 ' + frList().map(function (f) { return f.id + '(' + f.name + ')'; }).join(' / ') + ', 소개 설정 그대로 그 사람 말투·성격으로 (둘 사이 꽁냥, 일상, 데이트 등). likes 는 수십~수백.\n' +
-        '  그 글의 replies 0~2개: who 는 짝꿍 친구, 또는 official(네 공계 — 그 친구랑 맞팔일 때만, 퉁명하고 짧게 툭). ' + (cfg.user_name || '나') + ' 댓글은 쓰지 마 (본인이 직접 달아).\n') : '') +
+        '  그 글의 replies 0~2개: who 는 짝꿍 친구, 또는 official(네 공계 — 그 친구랑 맞팔일 때만, 퉁명하고 짧게 툭), 또는 secret(네 비계 — 비계 맞팔일 때만, 반말 혼잣말 투). ' + (cfg.user_name || '나') + ' 댓글은 쓰지 마 (본인이 직접 달아).\n') : '') +
       '- JSON 으로만 답해: {' + (FR_ON ? '"friends":[{"who":"fr1","text":"...","likes":숫자,"replies":[{"who":"fr2 또는 official","text":"..."}]}],' : '') + '"trends":[{"label":"...","kind":"...","about":"..."}],"posts":[{"account":"official 또는 secret","text":"...","likes":숫자,"fans":[{"name":"...","handle":"@...","text":"...","reply":""}],"ko":"","rt":{"name":"","handle":"","text":"","ko":""}}]} (ko 는 독일어로 썼을 때만 한국어 번역. rt 는 알티할 때만 채우고, 아니면 빈칸)';
     var res = await geminiDirect(dSystem(), p, { max: 4096, timeout: 45000, hedge: 10000, json: true });
     var j = dJSON(res.text), base = Date.now();
@@ -1658,7 +1659,7 @@
     var frPosts = (FR_ON ? j.friends || [] : []).filter(function (q) { return q && frOf(q.who) && String(q.text || '').trim(); }).slice(0, 2).map(function (q, i) {
       var t0 = base - 11 * 60000 * (i + 1), me = frOf(q.who);
       return { id: uid('p'), by: q.who, text: String(q.text).trim().slice(0, 500), at: stampAt(t0), likes: Math.max(0, q.likes | 0), model: res.model, direct: true,
-        comments: (q.replies || []).filter(function (r) { return r && String(r.text || '').trim() && ((frOf(r.who) && r.who !== q.who) || (r.who === 'official' && me.f_off)); }).slice(0, 2).map(function (r, k) { return { id: uid('f'), by: r.who, text: String(r.text).trim().slice(0, 300), at: stampAt(t0 + 90000 * (k + 1)) }; }) };
+        comments: (q.replies || []).filter(function (r) { return r && String(r.text || '').trim() && ((frOf(r.who) && r.who !== q.who) || (r.who === 'official' && me.f_off) || (r.who === 'secret' && me.f_sec)); }).slice(0, 2).map(function (r, k) { return { id: uid('f'), by: r.who, text: String(r.text).trim().slice(0, 300), at: stampAt(t0 + 90000 * (k + 1)) }; }) };
     });
     var posts = lst.map(function (q, i) {
       var t0 = base - 7 * 60000 * (lst.length - 1 - i), at = stampAt(t0), cm = [];
@@ -3450,13 +3451,13 @@
         return '<div class="sns-fr"><div class="sns-av">' + (String(x.name || '').trim() ? tlAv(id) : '<i class="tl-av frd">' + (i + 1) + '</i>') + '<div class="sns-nm"><b>친구 ' + (i + 1) + '</b><span>' + esc(x.handle ? '@' + hNorm(x.handle) : '') + '</span></div>' +
           (String(x.name || '').trim() ? '<button class="tl-pbtn" data-avpic="' + id + '">📷</button>' + (cfg['tl_av_' + id] ? '<button class="tl-pbtn" data-avdel="' + id + '">기본</button>' : '') : '') + '</div>' +
           '<div class="sns-ed"><input data-frn="' + id + '" value="' + esc(x.name || '') + '" placeholder="이름"><input data-frh="' + id + '" value="' + esc(x.handle ? '@' + hNorm(x.handle) : '') + '" placeholder="@아이디" autocapitalize="off" autocomplete="off"></div>' +
-          ck('fro="' + id + '"', x.f_off, '🌐 세가 공계와 맞팔') + ck('frm="' + id + '"', x.f_mine, '💗 내 계정과 맞팔') + '</div>';
+          ck('fro="' + id + '"', x.f_off, '🌐 세가 공계와 맞팔') + ck('frs="' + id + '"', x.f_sec, '🔒 세가 비계와 맞팔') + ck('frm="' + id + '"', x.f_mine, '💗 내 계정과 맞팔') + '</div>';
       }).join('') + '<button class="btn" data-frsave="1">친구 · 맞팔 저장</button></div>';
   }
   async function saveFriends() {
     var q = function (sel) { return $('#snsSet ' + sel); };
     var v = { about: q('[data-frabout]').value.trim().slice(0, 3000), list: ['fr1', 'fr2'].map(function (id) {
-      return { id: id, name: q('[data-frn="' + id + '"]').value.trim().slice(0, 30), handle: q('[data-frh="' + id + '"]').value.trim().replace(/^@+/, '').replace(/[^0-9A-Za-z_.]/g, '').slice(0, 24), f_off: q('[data-fro="' + id + '"]').checked, f_mine: q('[data-frm="' + id + '"]').checked };
+      return { id: id, name: q('[data-frn="' + id + '"]').value.trim().slice(0, 30), handle: q('[data-frh="' + id + '"]').value.trim().replace(/^@+/, '').replace(/[^0-9A-Za-z_.]/g, '').slice(0, 24), f_off: q('[data-fro="' + id + '"]').checked, f_sec: q('[data-frs="' + id + '"]').checked, f_mine: q('[data-frm="' + id + '"]').checked };
     }).filter(function (x) { return x.name; }) };
     var fl = { om: q('[data-flom]').checked, sm: q('[data-flsm]').checked };
     try {
