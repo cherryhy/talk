@@ -1125,9 +1125,40 @@
     var hh = +m[4], ap = hh < 12 ? '오전' : '오후', h12 = hh % 12 || 12;
     return ap + ' ' + h12 + ':' + m[5] + ' · ' + m[1] + '. ' + (+m[2]) + '. ' + (+m[3]) + '.';
   }
+  // ✍️ 트위터(X) 글쓰기 화면: 새 글 / 답글
+  var TWC_TOOLS = ['<path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5z"/><circle cx="9" cy="9.5" r="1.6"/><path d="M4.5 17l5-5 3.5 3.5 2.5-2.5 4 4"/>',
+    '<path d="M8 6l1.5-2h5L16 6h2.5A1.5 1.5 0 0 1 20 7.5v10a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5v-10A1.5 1.5 0 0 1 5.5 6z"/><circle cx="12" cy="12.5" r="3.5"/>',
+    '<circle cx="12" cy="12" r="6"/><path d="M4 20L20 4"/>', '<rect x="4" y="6" width="16" height="12" rx="2.5"/><text x="12" y="14.6" font-size="6.5" font-weight="800" text-anchor="middle" fill="currentColor" stroke="none">GIF</text>',
+    '<rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 9.5h16M8.5 3.5v4M15.5 3.5v4"/>', '<circle cx="6.5" cy="7.5" r="2"/><circle cx="6.5" cy="16.5" r="2"/><path d="M11 7.5h8M11 16.5h8"/>',
+    '<path d="M12 21s-6-5.6-6-10.5A6 6 0 0 1 18 10.5C18 15.4 12 21 12 21z"/><circle cx="12" cy="10.5" r="2.2"/>'];
+  function twCompose(o) {       // o: { reply:{by,c,text,at,handle}, pre, ph } → 쓴 글 (취소면 null)
+    return new Promise(function (resolve) {
+      var el = document.createElement('div'); el.className = 'twc' + (tlView === 'secret' ? ' dark' : '');
+      var r = o.reply, tools = TWC_TOOLS.map(function (d) { return '<i><svg viewBox="0 0 24 24">' + d + '</svg></i>'; }).join('');
+      el.innerHTML = '<div class="twc-top"><button class="twc-x" aria-label="닫기"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button>' + (r ? '' : '<span class="twc-draft">임시 보관함</span>') + '<button class="twc-go" disabled>게시하기</button></div>' +
+        '<div class="twc-body">' + (r ? '<div class="twc-orig"><div class="twc-col">' + tlAv(r.by, r.c) + '<u></u></div><div class="twc-main"><div class="tl-nm">' + tlName(r.by, r.c) + (r.at ? '<span> · ' + esc(tlAgo(r.at)) + '</span>' : '') + '</div><div class="tl-tx">' + tlText(String(r.text || '').slice(0, 280)) + '</div>' +
+          (r.handle ? '<div class="twc-to"><b>@' + esc(r.handle) + '</b> 님에게 보내는 답글</div>' : '') + '</div></div>' : '') +
+        '<div class="twc-me">' + tlAv('mine') + '<textarea class="twc-in" placeholder="' + esc(o.ph || (r ? '답글 게시하기' : '무슨 일이 일어나고 있나요?')) + '">' + esc(o.pre || '') + '</textarea></div>' +
+        (r ? '' : '<p class="twc-tip">🔁 알티: <b>@rt 원문</b> · 앞에 한마디를 써도 돼요</p>') + '</div>' +
+        (r ? '' : '<div class="twc-who"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.8 3 2.8 15 0 18M12 3c-2.8 3-2.8 15 0 18"/></svg>모든 사람이 답글을 달 수 있습니다</div>') +
+        '<div class="twc-bar">' + tools + '<span class="twc-ring"></span></div>';
+      document.body.appendChild(el);
+      var ta = el.querySelector('.twc-in'), go = el.querySelector('.twc-go');
+      var fit = function () { var vv = window.visualViewport; el.style.height = (vv ? vv.height : window.innerHeight) + 'px'; el.style.top = (vv ? vv.offsetTop : 0) + 'px'; };
+      var upd = function () { go.disabled = !ta.value.trim() || (o.pre && ta.value.trim() === o.pre.trim()); ta.style.height = 'auto'; ta.style.height = Math.max(60, ta.scrollHeight) + 'px'; };
+      var done = function (v) { if (window.visualViewport) { visualViewport.removeEventListener('resize', fit); visualViewport.removeEventListener('scroll', fit); } el.remove(); resolve(v); };
+      if (window.visualViewport) { visualViewport.addEventListener('resize', fit); visualViewport.addEventListener('scroll', fit); }
+      fit(); upd(); ta.addEventListener('input', upd);
+      el.querySelector('.twc-x').onclick = function () { done(null); };
+      go.onclick = function () { done(ta.value); };
+      setTimeout(function () { ta.focus(); var n = ta.value.length; try { ta.setSelectionRange(n, n); } catch (e) {} }, 60);
+    });
+  }
   async function commentOn(p, to) {     // to: 답글 달 댓글 (그 사람 아이디를 앞에 붙여 줌)
     var h = to ? (to.by === 'official' || to.by === 'secret' || isFr(to.by) ? hNorm(acc(to.by).handle) : hNorm(to.handle)) : '';
-    var t = await ask({ title: to ? '↩ 답글 달기' : '댓글 달기', text: (p.by === 'official' ? '🌐 공계 글이에요. 팬들도 다 봐요!' : p.by === 'secret' ? '🔒 비계 글이에요.' : isFr(p.by) ? '👥 ' + acc(p.by).name + '의 글이에요. 그 친구가 답해 줄 거예요.' : '💗 내 글이에요.'), input: h ? '@' + h + ' ' : '', ok: '달기' });
+    var src = to || p, sh = src.by === 'mine' ? '' : src.by === 'fan' ? hNorm(src.handle) : hNorm(acc(src.by).handle);
+    var t = await twCompose({ reply: { by: src.by, c: src.by === 'fan' ? src : undefined, text: src.rt && !src.text ? src.rt.text : src.text, at: src.at, handle: sh } });
+    t = (t || '').trim(); if (t && h && t.toLowerCase().indexOf('@' + h) !== 0) t = '@' + h + ' ' + t;   // 답글엔 상대 아이디를 붙여요 (트위터처럼)
     t = (t || '').trim(); if (!t || (h && t === '@' + h)) return;
     var c = { id: uid('f'), by: 'mine', text: t, at: stamp() };
     if (to) c.reply_to = to.id;
@@ -1138,7 +1169,7 @@
     } catch (e) { handleErr(e); }
   }
   async function writePost(pre) {
-    var t = await ask({ title: pre ? '💗 내 계정에서 멘션 보내기' : '💗 내 계정에 글쓰기', text: aiName() + iga(aiName()) + ' 보고 좋아요나 댓글을 달아 줄 거예요.' + (pre ? '' : '\n🔁 알티하려면: @rt 원문  (앞에 한마디를 써도 돼요)'), input: pre || '', ok: '올리기' });
+    var t = await twCompose({ pre: pre || '' });
     t = (t || '').trim(); if (!t) return;
     var p = { id: uid('p'), by: 'mine', text: t, at: stamp(), comments: [] };
     var rm = /(^|\s)@rt[\s:]+([\s\S]+)$/i.exec(t);       // '@rt 원문' → 알티 (앞에 쓴 말은 내 한마디)
