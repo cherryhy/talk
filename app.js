@@ -907,6 +907,10 @@
   }
   function shortNum(n) { n = +n || 0; return n >= 1e4 ? (n / 1e4).toFixed(n >= 1e5 ? 0 : 1).replace(/\.0$/, '') + '만' : n >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, '') + '천' : String(n); }
   function tlAv(by, c) {
+    var h = tlAv0(by, c);
+    return (by === 'fan' || /data-avk/.test(h)) ? h : h.replace('<i ', '<i data-avk="' + by + '" ');
+  }
+  function tlAv0(by, c) {
     if (by === 'official' || by === 'secret' || by === 'mine') {
       var u = tlAvURL(by);
       if (u) return '<i class="tl-av ' + by + ' pic" style="background-image:url(\'' + u + '\')"></i>';
@@ -929,7 +933,12 @@
     var c = tlPics[by];
     if (c && c.path === path) return c.url || '';
     tlPics[by] = { path: path, url: '' };
-    Core.imageURL(path).then(function (u) { if (tlPics[by].path === path) { tlPics[by].url = u || ''; renderFeed(); } }).catch(function () {});
+    Core.imageURL(path).then(function (u) {
+      if (tlPics[by].path !== path) return;
+      if (!u) { delete tlPics[by]; return; }
+      tlPics[by].url = u; renderFeed();
+      $$('[data-avk="' + by + '"]').forEach(function (el) { el.outerHTML = tlAv(by); });   // 설정 화면 · 글쓰기 화면도
+    }).catch(function () { setTimeout(function () { if (tlPics[by] && tlPics[by].path === path && !tlPics[by].url) delete tlPics[by]; }, 4000); });
     return '';
   }
   async function setTlAvatar(by, file) {
