@@ -1656,7 +1656,21 @@
       '- 팬들: ' + ((TL && TL.fans) || '팬들은 요즘 네게 진심인 여자가 생긴 것 같다고 눈치챈 정도. 누군지는 몰라.') + '\n' +
       '- 직급: 너는 팀장이 아니라 그냥 팀원이야. 팬·동료·누구도 너를 \'팀장님\'이나 다른 직급으로 부르지 않아. 팬들은 이름·닉네임으로 불러.\n') + dFriends(true);
   }
-  function dJSON(text) { var m = /\{[\s\S]*\}/.exec(text || ''); try { return JSON.parse(m ? m[0] : text); } catch (e) { throw new Error('결과를 읽지 못했어요'); } }
+  function dJSON(text) { var m = /\{[\s\S]*\}/.exec(text || ''), j; try { j = JSON.parse(m ? m[0] : text); } catch (e) { throw new Error('결과를 읽지 못했어요'); } frNorm(j); return j; }
+  function frWho(v) {             // AI가 "도윤" · "@doyun_k" · "fr1=도윤" · "fr1(도윤)" 처럼 써도 fr1 로
+    var t = String(v == null ? '' : v).trim(); if (!t || /^(official|secret|mine|fan)$/.test(t) || (isFr(t) && frOf(t))) return null;
+    var m = /fr\d/.exec(t); if (m && frOf(m[0])) return m[0];
+    var k = t.replace(/^@/, '').split(/[\s=(·,]/)[0].toLowerCase(), hit = null;
+    frList().forEach(function (f) { if (!hit && (k === String(f.name).trim().toLowerCase() || k === hNorm(f.handle).toLowerCase() || t === String(f.name).trim())) hit = f.id; });
+    if (/공계|official/i.test(t)) return 'official'; if (/비계|secret/i.test(t)) return 'secret';
+    return hit;
+  }
+  function frNorm(o) {
+    if (!frList().length || !o || typeof o !== 'object') return;
+    if (Array.isArray(o)) return o.forEach(frNorm);
+    ['who', 'account'].forEach(function (k) { if (typeof o[k] === 'string') { var w = frWho(o[k]); if (w) o[k] = w; } });
+    Object.keys(o).forEach(function (k) { if (o[k] && typeof o[k] === 'object') frNorm(o[k]); });
+  }
   function dHandle(h, d) { return '@' + String(h || d).replace(/[^0-9A-Za-z_.]/g, '').slice(0, 24).replace(/^@/, ''); }
   function dHead() { var day = stamp().slice(0, 10); return dJosa('지금은 ' + dDateLabel(day) + ' ' + stamp().slice(11, 16) + dTodayNote(day) + '.\n\n'); }
   var D_TOPIC_OFF = ['업무 공지나 안내', '오늘 일정이나 짧은 근황', '계절·날씨 인사', '팬들한테 짧은 감사', '동료나 현장 이야기', '주의 당부 (안전·건강)', '일하다 찍은 사진에 붙일 한 줄', '작은 성과나 끝낸 일 보고'];
@@ -2795,15 +2809,20 @@
     snsAutoAt = Date.now();
     feedDirect('post').then(function (ok) { if (ok) toast(aiName() + iga(aiName()) + ' 새 글을 올렸어요 ✨', 2500); });
   }
-  function frAutoPosts() {          // 👥 친구네는 세가랑 따로, 3시간마다 알아서 퍼블트
-    var fr = frList(); if (!fr.length) return;
+  function frAutoPosts(force) {     // 👥 친구네는 세가랑 따로, 3시간마다 알아서 퍼블트
+    var fr = frList(); if (!fr.length) return force && toast('먼저 친구 이름을 적고 저장해 주세요');
+    if (force && D_FEED_BUSY) return toast('지금 다른 글을 만드는 중이에요. 조금 뒤에 눌러 주세요');
+    if (force) { toast('👥 친구네 글 불러오는 중…', 2500); return frAutoGo(fr); }
     var lf = (store.feed || []).filter(function (p) { return isFr(p.by); }).map(function (p) { return Date.parse(p.at) || 0; }).reduce(function (a, b) { return Math.max(a, b); }, 0);
     if (lf && Date.now() - lf < 3 * 36e5) return;
-    snsAutoAt = Date.now(); D_FEED_BUSY = true; renderFeed();
+    snsAutoAt = Date.now(); frAutoGo(fr);
+  }
+  function frAutoGo(fr) {
+    D_FEED_BUSY = true; renderFeed();
     frPostsDirect(fr, Date.now() + 8 * 60000).then(function (ps) {
-      if (!ps.length) return;
+      if (!ps.length) { toast('👥 친구네 글이 비어서 왔어요. 다시 눌러 주세요', 3500); return; }
       return saveChat(function (d) { d.feed = (d.feed || []).concat(ps).sort(function (a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; }).slice(-150); }, '친구네 새 글').then(function () { toast('👥 친구네가 새 글을 올렸어요', 2500); });
-    }).catch(function (e) { console.log('friend auto', e && e.message); }).finally(function () { D_FEED_BUSY = false; renderFeed(); });
+    }).catch(function (e) { toast('👥 친구네 글 실패 — ' + snsFailText(e), 4000); }).finally(function () { D_FEED_BUSY = false; renderFeed(); });
   }
   function snsFailText(e) {
     var m = String((e && e.message) || '');
@@ -3527,6 +3546,7 @@
         }
         if (e.target.closest('[data-nmsave]')) return saveTlNames();
         if (e.target.closest('[data-frsave]')) return saveFriends();
+        if (e.target.closest('[data-frnow]')) return frAutoPosts(true);
         if (e.target.closest('[data-fradd]')) { FR_EXTRA++; var keep = snsFrDraft(); await paintSnsSet(); snsFrDraft(keep); var tx = $$('#snsSet [data-frn]'); if (tx.length) tx[tx.length - 1].focus(); return; }
       });
       document.body.appendChild(el);
@@ -3565,7 +3585,7 @@
           '<div class="sns-ed"><input data-frn="' + id + '" value="' + esc(x.name || '') + '" placeholder="이름"><input data-frh="' + id + '" value="' + esc(x.handle ? '@' + hNorm(x.handle) : '') + '" placeholder="@아이디" autocapitalize="off" autocomplete="off"></div>' +
           ck('fro="' + id + '"', x.f_off, '🌐 세가 공계와 맞팔') + ck('frs="' + id + '"', x.f_sec, '🔒 세가 비계와 맞팔') + ck('frm="' + id + '"', x.f_mine, '💗 내 계정과 맞팔') +
           '<textarea data-frab="' + id + '" rows="2" placeholder="(선택) 이 친구만의 소개 — 다른 커플이면 여기에">' + esc(x.about || '') + '</textarea></div>';
-      }).join('') + (frSlots().length < 8 ? '<button class="btn ghost" data-fradd="1">＋ 친구 칸 추가</button>' : '') + '<button class="btn" data-frsave="1">친구 · 맞팔 저장</button></div>';
+      }).join('') + (frSlots().length < 8 ? '<button class="btn ghost" data-fradd="1">＋ 친구 칸 추가</button>' : '') + '<button class="btn" data-frsave="1">친구 · 맞팔 저장</button><button class="btn ghost" data-frnow="1">👥 친구네 지금 글 올리기</button></div>';
   }
   var FR_EXTRA = 0;
   function frSlots() {             // 채운 칸 + 빈 칸 (최대 8칸)
