@@ -846,7 +846,7 @@
     $$('.tl-seg button', sec).forEach(function (x) { x.onclick = function () { if (tlView === 'search') $('#tlBody').innerHTML = ''; tlDetail = null; tlView = x.dataset.tl; tlOpen = null; tlTrend = null; renderFeed(); $('#tlBody').scrollTop = 0; }; });
     $('#tlNew').onclick = async function () {
       if (busyWith('feedpost') || busyWith('feed') || D_FEED_BUSY) return toast('이미 불러오는 중이에요');
-      toast(aiName() + iga(aiName()) + ' 글 쓰는 중…' + (directOn('feed') ? '' : ' (30초~1분)'), 2500);
+      toast('✨ 타임라인 새로고침 중…' + (directOn('feed') ? '' : ' (30초~1분)'), 2500);
       if (await feedDirect('post')) return;
       if (directOn('feed')) return;          // SNS 는 앱 키로만 (GitHub 키는 안 씀)
       requestAI('feedpost').then(afterFeed); renderFeed();
@@ -1006,7 +1006,7 @@
     var h = dp ? '<div class="tw-trhd tw-dhd"><button class="ico" data-dback="1" aria-label="뒤로">←</button><div><b>게시물</b></div></div>' : tlView === 'friends' ? frList().map(function (f) {
       return '<div class="tl-prof fr">' + tlAv(f.id) + '<div class="tl-pn">' + tlName(f.id) + tlFlLine(f.id) + '</div><button class="tl-pbtn" data-atf="' + f.id + '">@ 멘션</button></div>'; }).join('') : '<div class="tl-prof">' + tlAv(tlView) + '<div class="tl-pn">' + tlName(tlView).replace('<em class="tl-me">나</em>', '') + tlFlLine(tlView) + '</div>' +
       (tlView !== 'mine' && acc(tlView).handle ? '<button class="tl-pbtn" data-at="1">@ 멘션</button>' : '') + (SNS ? '' : '<button class="tl-pbtn" data-pic="1">📷 프사</button>' + (cfg['tl_av_' + tlView] ? '<button class="tl-pbtn" data-picdel="1">기본</button>' : '')) + '</div>';
-    if (!dp) h += loading ? '<p class="tl-load">✨ ' + esc(aiName()) + iga(aiName()) + ' 새 글을 쓰는 중…</p>' : '';
+    if (!dp) h += loading ? '<p class="tl-load">✨ 타임라인 새로고침 중…</p>' : '';
     if (!list.length && tlView === 'friends') h += '<p class="empty" style="margin-top:20%">아직 친구네 글이 없어요<br>새 글을 불러올 때 가끔 올라와요</p>';
     else if (!list.length) h += '<p class="empty" style="margin-top:28%">' + (tlView === 'mine' ? '아직 내 글이 없어요<br>' + (SNS ? '오른쪽 아래 ＋' : '✏️') + '를 눌러 글을 써 보세요' : '아직 글이 없어요<br>✨를 누르면 새 글을 불러와요') + '</p>';
     list.forEach(function (p) {
@@ -2811,7 +2811,7 @@
     var last = (store.feed || []).filter(function (p) { return p.by !== 'mine'; }).map(function (p) { return Date.parse(p.at) || 0; }).reduce(function (a, b) { return Math.max(a, b); }, 0);
     if (last && Date.now() - last < 5 * 36e5) return frAutoPosts();
     snsAutoAt = Date.now();
-    feedDirect('post').then(function (ok) { if (ok) toast(aiName() + iga(aiName()) + ' 새 글을 올렸어요 ✨', 2500); });
+    feedDirect('post').then(function (ok) { if (ok) toast('✨ 타임라인에 새 글이 올라왔어요', 2500); });
   }
   function frAutoPosts(force) {     // 👥 친구네는 세가랑 따로, 3시간마다 알아서 퍼블트
     var fr = frList(); if (!fr.length) return force && toast('먼저 친구 이름을 적고 저장해 주세요');
