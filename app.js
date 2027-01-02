@@ -887,9 +887,11 @@
     var u = cfg.user_name || '나', about = String((cfg.tl_friends || {}).about || '').trim().slice(0, 1500);
     var out = '# 아는 커플 (SNS 친구): ' + fr.map(function (f) { return f.name + '(' + acc(f.id).handle + ', id=' + f.id + ')'; }).join(' · ') + '\n' +
       (about ? '- 친구한테 받은 소개 (이 설정 그대로 행동):\n' + about.split('\n').map(function (l) { return '    ' + l; }).join('\n') + '\n' : '') +
-      fr.filter(function (f) { return String(f.about || '').trim(); }).map(function (f) { return '- ' + f.name + ' 소개: ' + String(f.about).trim().replace(/\s*\n\s*/g, ' / ').slice(0, 600) + '\n'; }).join('') +
+      (fr.some(function (f) { return String(f.about || '').trim(); }) ? '- 계정별 소개 (위 전체 소개보다 우선. 이 계정이 어떤 계정인지 꼭 지켜):\n' : '') +
+      fr.filter(function (f) { return String(f.about || '').trim(); }).map(function (f) { return '    ' + f.name + ' ' + acc(f.id).handle + ' (id=' + f.id + '): ' + String(f.about).trim().replace(/\s*\n\s*/g, ' / ').slice(0, 900) + '\n'; }).join('') +
       '- 맞팔: ' + fr.map(function (f) { return f.name + ' ↔ ' + [f.f_off ? '네 공계' : '', f.f_sec ? '네 비계' : '', f.f_mine ? u + ' 계정' : ''].filter(Boolean).concat(['서로']).join(', '); }).join(' / ') + '. 맞팔 아닌 사이는 서로 잘 모르는 척.\n' +
       '- 너는 상냥한 사람이 아니야. 이 커플한테도 친절하지 않아: 무심하고 퉁명, 귀찮아하고 칭찬에 인색해. 맞팔이어도 그냥 아는 사이 정도로 짧게 툭. 맞팔이 아니면 거의 상대 안 함. ' + u + '이(가) 그 사람들이랑 친해 보이면 살짝 못마땅해해도 좋아.\n' +
+      '- 한 사람이 공계·비계처럼 여러 계정을 쓸 수 있어. 각 계정이 공개인지, 뭘 숨기는 계정인지 소개대로 지켜 (연애 숨기는 공계에 연애티 X — 그 사람 본인도, 연인도).\n' +
       '- 이 커플은 너희랑 다른 세계관 사람들이야. SNS 맞팔로 알게 된 사이. 그쪽 설정(직업·세계·배경)은 소개 그대로 두고 네 세계 것으로 바꾸지 마. 너희 세계 설정도 그쪽에 억지로 섞지 마.\n' +
       (forFeed ? fr.map(function (f) { return f.f_sec ? '- ' + f.name + '은(는) 네 비계랑도 맞팔이라 비계를 알아. 비계에선 너도 반말 속마음 그대로.\n' : '- ' + f.name + '은(는) 네 비계를 몰라. 비계에 오지도, 비계 얘기를 하지도 않아.\n'; }).join('') : '');
     return dJosa(out);
@@ -1714,8 +1716,8 @@
         '  friends 는 순서대로 이어지는 답글 줄기야: 첫 번째는 네 글에 단 답글, 그다음부터는 바로 앞 답글에 단 답글. 친구끼리 한두 번 (필요하면 두세 번) 핑퐁, 총 2~4개. 트위터 답글처럼 text 는 상대 @아이디 로 시작.\n' +
         '  중간이나 끝에 너(그 글의 계정: who=official 또는 secret)가 퉁명하게 짧게 한마디 끼어도 돼. 친구들은 소개 설정 그대로의 말투로. ' + u + ' 답글은 쓰지 마.\n') : '') +
       '- JSON 으로만 답해: {"trends":[{"label":"...","kind":"...","about":"..."}],"posts":[{"account":"official 또는 secret","text":"...","likes":숫자,"fans":[{"name":"...","handle":"@...","text":"...","reply":""}],"ko":"","rt":{"name":"","handle":"","text":"","ko":""}}]} (ko 는 독일어로 썼을 때만 한국어 번역. rt 는 알티할 때만 채우고, 아니면 빈칸)';
-    if (FRP_ON) p = p.replace('\n- JSON 으로만 답해: {', dJosa('\n- 💞 이번엔 친구 커플도 자기 계정에 글을 올려 (' + u + ' 홈 타임라인에 뜸): friend_posts 에 2~3개 (꼭 넣어). who 는 ' + fnm(frM) + '. 멘션 말고 퍼블트(공개 혼잣말 트윗)로 — 글 text 는 @ 로 시작하지 마. 소개 설정 그대로 그 사람 말투로: 짝꿍 자랑·투덜, 꽁냥, 데이트, 일상. likes 는 수십~수백.\n' +
-      '  각 글의 replies 는 순서대로 이어지는 답글 줄기 (첫 번째는 그 글에 단 답글, 다음은 바로 앞 답글에 단 답글): 주로 짝꿍(소개상 연인)과 핑퐁 한두 번 (필요하면 두세 번), 총 1~4개. text 는 상대 @아이디 로 시작.\n' +
+    if (FRP_ON) p = p.replace('\n- JSON 으로만 답해: {', dJosa('\n- 💞 이번엔 친구 커플도 자기 계정에 글을 올려 (' + u + ' 홈 타임라인에 뜸): friend_posts 에 2~3개 (꼭 넣어). who 는 ' + fnm(frM) + '. 멘션 말고 퍼블트(공개 혼잣말 트윗)로 — 글 text 는 @ 로 시작하지 마. 각 계정 소개 그대로 그 계정다운 글로 (레이싱 얘기만 하는 공계면 그 얘기만, 비계면 속마음·꽁냥 등). 계정별 소개가 최우선이야: 한 사람이 공계·비계 등 여러 계정을 가질 수 있으니 소개를 보고 같은 사람인지 파악해. 연애·사생활을 숨기는 계정(공계 등)은 연애티·꽁냥 글 금지, 그 계정 글엔 연인도 연애티 나는 답글 금지(아는 사이·팬처럼만). 꽁냥·연인 핑퐁은 연애를 드러내도 되는 계정(비계 등)에서만. likes 는 수십~수백.\n' +
+      '  각 글의 replies 는 순서대로 이어지는 답글 줄기 (첫 번째는 그 글에 단 답글, 다음은 바로 앞 답글에 단 답글): 소개상 자연스러운 사람(연인·친구·같은 세계 사람)과 핑퐁 한두 번 (필요하면 두세 번), 총 1~4개. text 는 상대 @아이디 로 시작.\n' +
       '  너는 그 친구랑 공계 맞팔이면 official, 비계 맞팔이면 secret 으로 가끔 퉁명하게 한마디 껴도 돼 (안 껴도 됨). ' + u + ' 답글은 쓰지 마.') + '\n- JSON 으로만 답해: {"friend_posts":[{"who":"fr1","text":"...","likes":숫자,"replies":[{"who":"fr2","text":"@..."}]}],');
     if (FR_ON) p = p.replace('"fans":[{"name"', '"friends":[{"who":"fr1","text":"@..."},{"who":"fr2","text":"@..."}],"fans":[{"name"');
     var res = await geminiDirect(dSystem(), p, { max: 8192, timeout: 45000, hedge: 10000, json: true });
@@ -1768,8 +1770,8 @@
     var u = cfg.user_name || '나', fnm = frM.map(function (f) { return f.id + '=' + f.name + ' ' + acc(f.id).handle; }).join(', ');
     var recent = (store.feed || []).filter(function (p) { return isFr(p.by); }).slice(-6).map(function (p) { return '- ' + acc(p.by).name + ': ' + String(p.text).slice(0, 80); }).join('\n');
     var pr = dFriends(true) + '\n# 할 일\n친구 커플이 자기 계정에 올린 새 글 2~3개를 만들어 줘 (' + u + ' 홈 타임라인에 뜸). who 는 ' + fnm + '.\n' +
-      '- 멘션 말고 퍼블트(공개 혼잣말 트윗)로. 글 text 는 @ 로 시작하지 마. 소개 설정 그대로 그 사람 말투로: 짝꿍 자랑·투덜, 꽁냥, 데이트, 일상, 혼잣말. 최근 글이랑 겹치지 않게.\n' + (recent ? '- 최근 친구네 글:\n' + recent + '\n' : '') +
-      '- 각 글의 replies 는 순서대로 이어지는 답글 줄기: 주로 짝꿍과 핑퐁 한두 번 (필요하면 두세 번), 총 1~4개. text 는 상대 @아이디 로 시작. 너(세가)는 맞팔일 때만 가끔 official/secret 으로 퉁명하게 한마디. ' + u + ' 답글은 쓰지 마.\n' +
+      '- 멘션 말고 퍼블트(공개 혼잣말 트윗)로. 글 text 는 @ 로 시작하지 마. 각 계정 소개 그대로 그 계정다운 글로 (공계는 소개에 적힌 얘기만, 비계면 속마음·꽁냥·짜증 등). 계정별 소개가 최우선이야: 한 사람이 공계·비계 등 여러 계정을 가질 수 있으니 소개를 보고 같은 사람인지 파악해. 연애·사생활을 숨기는 계정(공계 등)은 연애티·꽁냥 글 금지, 그 계정 글엔 연인도 연애티 나는 답글 금지(아는 사이·팬처럼만). 꽁냥·연인 핑퐁은 연애를 드러내도 되는 계정(비계 등)에서만. 최근 글이랑 겹치지 않게.\n' + (recent ? '- 최근 친구네 글:\n' + recent + '\n' : '') +
+      '- 각 글의 replies 는 순서대로 이어지는 답글 줄기: 소개상 자연스러운 사람과 핑퐁 한두 번 (연애 숨기는 계정이면 연애티 없이) (필요하면 두세 번), 총 1~4개. text 는 상대 @아이디 로 시작. 너(세가)는 맞팔일 때만 가끔 official/secret 으로 퉁명하게 한마디. ' + u + ' 답글은 쓰지 마.\n' +
       '- JSON 으로만: {"friend_posts":[{"who":"fr1","text":"...","likes":숫자,"replies":[{"who":"fr2","text":"@..."}]}]}';
     var res = await geminiDirect(dSystem(), dJosa(pr), { max: 6144, timeout: 50000, hedge: 12000, json: true });
     return frMakePosts(dJSON(res.text).friend_posts, base, res.model);
