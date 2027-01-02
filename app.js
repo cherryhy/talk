@@ -885,7 +885,9 @@
   function dFriends(forFeed) {    // 세가가 아는 친구네 (채팅·SNS 둘 다)
     var fr = frList(); if (!fr.length) return '';
     var u = cfg.user_name || '나', about = String((cfg.tl_friends || {}).about || '').trim().slice(0, 1500);
-    var out = '# 아는 커플 (SNS 친구): ' + fr.map(function (f) { return f.name + '(' + acc(f.id).handle + ', id=' + f.id + ')'; }).join(' · ') + '\n' +
+    var KN = { pub: '공계', ver: '공계·인증', sec: '비계·비공개' };
+    var out = '# 아는 커플 (SNS 친구): ' + fr.map(function (f) { return f.name + '(' + acc(f.id).handle + ', id=' + f.id + ', ' + KN[f.kind || 'pub'] + ')'; }).join(' · ') + '\n' +
+      '- 계정 종류: 공계는 누구나 보는 공개 계정(팬·남들 눈 의식, 소개에 숨긴다는 건 절대 안 드러냄), 비계는 가까운 사람만 보는 비공개 계정(속마음·꽁냥·짜증 솔직하게).\n' +
       (about ? '- 친구한테 받은 소개 (이 설정 그대로 행동):\n' + about.split('\n').map(function (l) { return '    ' + l; }).join('\n') + '\n' : '') +
       (fr.some(function (f) { return String(f.about || '').trim(); }) ? '- 계정별 소개 (위 전체 소개보다 우선. 이 계정이 어떤 계정인지 꼭 지켜):\n' : '') +
       fr.filter(function (f) { return String(f.about || '').trim(); }).map(function (f) { return '    ' + f.name + ' ' + acc(f.id).handle + ' (id=' + f.id + '): ' + String(f.about).trim().replace(/\s*\n\s*/g, ' / ').slice(0, 900) + '\n'; }).join('') +
@@ -925,8 +927,9 @@
   }
   function tlName(by, c) {
     if (by === 'fan') return '<b>' + esc(c.name || '익명') + '</b><span>' + esc(c.handle || '') + '</span>';
-    var a = acc(by), lock = by === 'secret' ? '<svg class="tl-lock" viewBox="0 0 24 24" aria-label="비공개 계정"><path d="M7 10V7.5a5 5 0 0 1 10 0V10h1.2c.7 0 1.3.6 1.3 1.3v8.4c0 .7-.6 1.3-1.3 1.3H5.8c-.7 0-1.3-.6-1.3-1.3v-8.4c0-.7.6-1.3 1.3-1.3H7zm2.2 0h5.6V7.5a2.8 2.8 0 0 0-5.6 0V10z"/></svg>' : '';
-    if (by === 'official') lock = '<svg class="tl-check" viewBox="0 0 24 24" aria-label="인증된 계정"><path d="M12 1.8l2.4 1.8 3-.2 1 2.8 2.6 1.6-.7 2.9 1.2 2.7-2.3 1.9-.3 3-2.9.7-1.6 2.6-2.9-.9L9.6 22.4l-1.9-2.3-3-.3-.7-2.9-2.6-1.6.9-2.9L1.6 9.6l2.3-1.9.3-3 2.9-.7 1.6-2.6 2.9.9z" fill="#1d9bf0"/><path d="M7.5 12.2l3 3 6-6.2" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    var fk = isFr(by) ? (frOf(by) || {}).kind : '';
+    var a = acc(by), lock = by === 'secret' || fk === 'sec' ? '<svg class="tl-lock" viewBox="0 0 24 24" aria-label="비공개 계정"><path d="M7 10V7.5a5 5 0 0 1 10 0V10h1.2c.7 0 1.3.6 1.3 1.3v8.4c0 .7-.6 1.3-1.3 1.3H5.8c-.7 0-1.3-.6-1.3-1.3v-8.4c0-.7.6-1.3 1.3-1.3H7zm2.2 0h5.6V7.5a2.8 2.8 0 0 0-5.6 0V10z"/></svg>' : '';
+    if (by === 'official' || fk === 'ver') lock = '<svg class="tl-check" viewBox="0 0 24 24" aria-label="인증된 계정"><path d="M12 1.8l2.4 1.8 3-.2 1 2.8 2.6 1.6-.7 2.9 1.2 2.7-2.3 1.9-.3 3-2.9.7-1.6 2.6-2.9-.9L9.6 22.4l-1.9-2.3-3-.3-.7-2.9-2.6-1.6.9-2.9L1.6 9.6l2.3-1.9.3-3 2.9-.7 1.6-2.6 2.9.9z" fill="#1d9bf0"/><path d="M7.5 12.2l3 3 6-6.2" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     return '<b>' + esc(a.name) + lock + '</b><span>' + esc(a.handle) + '</span>' + (by === 'mine' ? '<em class="tl-me">나</em>' : '');
   }
   var tlPics = {};                              // 계정별 프사 (설정에 암호화된 사진 경로 → 화면용 주소)
@@ -3590,6 +3593,7 @@
         return '<div class="sns-fr"><div class="sns-av">' + (String(x.name || '').trim() ? tlAv(id) : '<i class="tl-av frd">' + (i + 1) + '</i>') + '<div class="sns-nm"><b>친구 ' + (i + 1) + '</b><span>' + esc(x.handle ? '@' + hNorm(x.handle) : '') + '</span></div>' +
           (String(x.name || '').trim() ? '<button class="tl-pbtn" data-avpic="' + id + '">📷</button>' + (cfg['tl_av_' + id] ? '<button class="tl-pbtn" data-avdel="' + id + '">기본</button>' : '') : '') + '</div>' +
           '<div class="sns-ed"><input data-frn="' + id + '" value="' + esc(x.name || '') + '" placeholder="이름"><input data-frh="' + id + '" value="' + esc(x.handle ? '@' + hNorm(x.handle) : '') + '" placeholder="@아이디" autocapitalize="off" autocomplete="off"></div>' +
+          '<div class="sns-kind">계정 종류 <select data-frk="' + id + '">' + [['pub', '🌐 공계'], ['ver', '✔️ 공계 (인증 배지)'], ['sec', '🔒 비계 (비공개)']].map(function (o) { return '<option value="' + o[0] + '"' + ((x.kind || 'pub') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>' +
           ck('fro="' + id + '"', x.f_off, '🌐 세가 공계와 맞팔') + ck('frs="' + id + '"', x.f_sec, '🔒 세가 비계와 맞팔') + ck('frm="' + id + '"', x.f_mine, '💗 내 계정과 맞팔') +
           '<textarea data-frab="' + id + '" rows="2" placeholder="(선택) 이 친구만의 소개 — 다른 커플이면 여기에">' + esc(x.about || '') + '</textarea></div>';
       }).join('') + (frSlots().length < 8 ? '<button class="btn ghost" data-fradd="1">＋ 친구 칸 추가</button>' : '') + '<button class="btn" data-frsave="1">친구 · 맞팔 저장</button><button class="btn ghost" data-frnow="1">👥 친구네 지금 글 올리기</button></div>';
@@ -3602,7 +3606,7 @@
   async function saveFriends() {
     var q = function (sel) { return $('#snsSet ' + sel); };
     var v = { about: q('[data-frabout]').value.trim().slice(0, 3000), list: $$('#snsSet [data-frn]').map(function (el) { return el.dataset.frn; }).map(function (id) {
-      return { id: id, name: q('[data-frn="' + id + '"]').value.trim().slice(0, 30), about: (q('[data-frab="' + id + '"]') || {}).value ? q('[data-frab="' + id + '"]').value.trim().slice(0, 1200) : '', handle: q('[data-frh="' + id + '"]').value.trim().replace(/^@+/, '').replace(/[^0-9A-Za-z_.]/g, '').slice(0, 24), f_off: q('[data-fro="' + id + '"]').checked, f_sec: q('[data-frs="' + id + '"]').checked, f_mine: q('[data-frm="' + id + '"]').checked };
+      return { id: id, name: q('[data-frn="' + id + '"]').value.trim().slice(0, 30), about: (q('[data-frab="' + id + '"]') || {}).value ? q('[data-frab="' + id + '"]').value.trim().slice(0, 1200) : '', handle: q('[data-frh="' + id + '"]').value.trim().replace(/^@+/, '').replace(/[^0-9A-Za-z_.]/g, '').slice(0, 24), kind: (q('[data-frk="' + id + '"]') || {}).value || 'pub', f_off: q('[data-fro="' + id + '"]').checked, f_sec: q('[data-frs="' + id + '"]').checked, f_mine: q('[data-frm="' + id + '"]').checked };
     }).filter(function (x) { return x.name; }) };
     var fl = { om: q('[data-flom]').checked, sm: q('[data-flsm]').checked };
     try {
@@ -3611,7 +3615,7 @@
     } catch (e) { handleErr(e); }
   }
   function snsFrDraft(put) {       // 칸 추가할 때 적던 내용 지키기
-    var els = $$('#snsSet [data-frabout], #snsSet [data-frn], #snsSet [data-frh], #snsSet [data-frab], #snsSet .sns-ck input');
+    var els = $$('#snsSet [data-frabout], #snsSet [data-frn], #snsSet [data-frh], #snsSet [data-frab], #snsSet [data-frk], #snsSet .sns-ck input');
     var key = function (el) { return Array.prototype.map.call(el.attributes, function (a) { return /^data-/.test(a.name) ? a.name + '=' + a.value : ''; }).join(''); };
     if (!put) { var o = {}; els.forEach(function (el) { o[key(el)] = el.type === 'checkbox' ? el.checked : el.value; }); return o; }
     els.forEach(function (el) { var k = key(el); if (k in put) { if (el.type === 'checkbox') el.checked = put[k]; else el.value = put[k]; } });
