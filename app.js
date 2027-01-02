@@ -1350,8 +1350,10 @@
           if (r.ok) {
             var j = await r.json(), c = ((j.candidates || [])[0] || {}).content || {};
             var txt = (c.parts || []).filter(function (p) { return !p.thought; }).map(function (p) { return p.text || ''; }).join('').trim();
-            if (txt) return { text: txt, model: model };
-            last = '빈 답'; break;
+            var fin = ((j.candidates || [])[0] || {}).finishReason || (j.promptFeedback || {}).blockReason || '';
+            if (txt && fin !== 'MAX_TOKENS') return { text: txt, model: model };
+            if (txt && o.json && /\}\s*$/.test(txt)) return { text: txt, model: model };
+            last = '빈 답' + (fin ? ' [' + fin + ']' : ''); break;
           }
           var full = ''; try { full = await r.text(); } catch (e) {}
           var msg = full.slice(0, 300);
@@ -1716,7 +1718,7 @@
       '  각 글의 replies 는 순서대로 이어지는 답글 줄기 (첫 번째는 그 글에 단 답글, 다음은 바로 앞 답글에 단 답글): 주로 짝꿍(소개상 연인)과 핑퐁 한두 번 (필요하면 두세 번), 총 1~4개. text 는 상대 @아이디 로 시작.\n' +
       '  너는 그 친구랑 공계 맞팔이면 official, 비계 맞팔이면 secret 으로 가끔 퉁명하게 한마디 껴도 돼 (안 껴도 됨). ' + u + ' 답글은 쓰지 마.') + '\n- JSON 으로만 답해: {"friend_posts":[{"who":"fr1","text":"...","likes":숫자,"replies":[{"who":"fr2","text":"@..."}]}],');
     if (FR_ON) p = p.replace('"fans":[{"name"', '"friends":[{"who":"fr1","text":"@..."},{"who":"fr2","text":"@..."}],"fans":[{"name"');
-    var res = await geminiDirect(dSystem(), p, { max: 4096, timeout: 45000, hedge: 10000, json: true });
+    var res = await geminiDirect(dSystem(), p, { max: 8192, timeout: 45000, hedge: 10000, json: true });
     var j = dJSON(res.text), base = Date.now();
     var isRt = function (q) { return q.account === 'secret' && q.rt && String(q.rt.text || '').trim(); };
     var lst = (j.posts || []).filter(function (q) { return (q.text || isRt(q)) && (q.account === 'official' || q.account === 'secret'); }).slice(0, 3);
@@ -1769,7 +1771,7 @@
       '- 멘션 말고 퍼블트(공개 혼잣말 트윗)로. 글 text 는 @ 로 시작하지 마. 소개 설정 그대로 그 사람 말투로: 짝꿍 자랑·투덜, 꽁냥, 데이트, 일상, 혼잣말. 최근 글이랑 겹치지 않게.\n' + (recent ? '- 최근 친구네 글:\n' + recent + '\n' : '') +
       '- 각 글의 replies 는 순서대로 이어지는 답글 줄기: 주로 짝꿍과 핑퐁 한두 번 (필요하면 두세 번), 총 1~4개. text 는 상대 @아이디 로 시작. 너(세가)는 맞팔일 때만 가끔 official/secret 으로 퉁명하게 한마디. ' + u + ' 답글은 쓰지 마.\n' +
       '- JSON 으로만: {"friend_posts":[{"who":"fr1","text":"...","likes":숫자,"replies":[{"who":"fr2","text":"@..."}]}]}';
-    var res = await geminiDirect(dSystem(), dJosa(pr), { max: 1536, timeout: 30000, hedge: 10000, json: true });
+    var res = await geminiDirect(dSystem(), dJosa(pr), { max: 6144, timeout: 50000, hedge: 12000, json: true });
     return frMakePosts(dJSON(res.text).friend_posts, base, res.model);
   }
   async function frThreadDirect(post, first) {     // 새 글 하나에 친구 멘션 답글 줄기 (핑퐁)
@@ -1779,7 +1781,7 @@
       '- 순서대로 이어지는 답글: 첫 번째는 네 글에 단 답글, 그다음은 바로 앞 답글에 단 답글. 친구끼리 한두 번 (필요하면 두세 번) 핑퐁, 총 2~4개. text 는 상대 @아이디 로 시작.\n' +
       '- 친구들은 소개 설정 그대로의 말투로. 중간이나 끝에 너(who=' + post.by + ')가 퉁명하게 짧게 한마디 끼어도 돼. ' + u + ' 답글은 쓰지 마.\n' +
       '- JSON 으로만: {"friends":[{"who":"fr1","text":"@..."},{"who":"fr2","text":"@..."}]}';
-    var res = await geminiDirect(dSystem(), dJosa(pr), { max: 1024, timeout: 30000, hedge: 10000, json: true }), j = dJSON(res.text);
+    var res = await geminiDirect(dSystem(), dJosa(pr), { max: 4096, timeout: 45000, hedge: 12000, json: true }), j = dJSON(res.text);
     var okW = first.map(function (f) { return f.id; }), okAny = post.by === 'official' ? all.map(function (f) { return f.id; }) : okW, prev = null, t0 = Date.parse(post.at) + 120000;
     (j.friends || []).filter(function (r) { return r && String(r.text || '').trim(); }).slice(0, 5).forEach(function (r) {
       if (!prev ? okW.indexOf(r.who) < 0 : (okAny.indexOf(r.who) < 0 && r.who !== post.by)) return;
@@ -2826,8 +2828,11 @@
   }
   function snsFailText(e) {
     var m = String((e && e.message) || '');
+    if (/SAFETY|PROHIBITED|BLOCKLIST|OTHER\]/.test(m)) return '제미나이가 내용을 막았어요 (소개나 최근 글에 센 표현이 있으면 그럴 수 있어요)';
+    if (/MAX_TOKENS|결과를 읽지 못했어요/.test(m)) return '답이 중간에 잘렸어요. 다시 눌러 주세요';
     if (/할당량/.test(m) && !/느림|붐빔|연결/.test(m)) return '앱 키 오늘 한도를 다 썼어요. 오후 5시에 다시 차요 (설정에 키를 더 넣으면 더 쓸 수 있어요)';
-    return '지금 제미나이가 바빠요. 조금 뒤에 다시 해 주세요';
+    var why = (m.match(/(빈 답(?: \[[A-Z_]+\])?|느림|붐빔|HTTP \d+|연결 안 됨)/) || [])[1];
+    return '지금 제미나이가 바빠요. 조금 뒤에 다시 해 주세요' + (why ? ' (' + why + ')' : '');
   }
   async function feedDirect(kind) {                // kind: 'post' | 'reply'. 성공하면 true, 못 하면 false (→ GitHub)
     if (!directOn('feed') || D_FEED_BUSY) return false;
